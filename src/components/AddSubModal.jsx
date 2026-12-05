@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/auth';
-import { withTimeout } from '../lib/utils';
+import { parseMoneyInput } from '../lib/money';
 import SubscriptionPicker from './SubscriptionPicker';
 
 export default function AddSubModal({ onClose, onSubAdded }) {
@@ -11,38 +11,51 @@ export default function AddSubModal({ onClose, onSubAdded }) {
   const [renewalDate, setRenewalDate] = useState('');
   const [cycle, setCycle] = useState('Monthly');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const saving = useRef(false);
+  const subscriptionId = useRef(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving.current) return;
+    setErrorMessage('');
+    const numAmount = parseMoneyInput(amount);
+    if (numAmount === null) {
+      setErrorMessage('Enter a peso amount with up to two decimal places.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setErrorMessage('Reconnect to add this subscription.');
+      return;
+    }
+    saving.current = true;
     setLoading(true);
 
     try {
-      const numAmount = parseFloat(amount.replace(/,/g, '')) || 0;
-      
+      subscriptionId.current ??= crypto.randomUUID();
       const payload = {
+        id: subscriptionId.current,
         name,
         amount: numAmount,
         renewal_date: new Date(renewalDate).toISOString(),
+        renewal_anchor_day: Number(renewalDate.split('-')[2]),
         cycle,
         status: 'Active',
         user_id: user.id
       };
 
-      if (navigator.onLine) {
-        const { error } = await withTimeout(supabase.from('subscriptions').insert(payload), 4000);
-        if (error) throw error;
-      } else {
-        alert("You must be online to add a subscription.");
-        setLoading(false);
-        return;
-      }
+      const { error } = await supabase.from('subscriptions')
+        .upsert(payload, { onConflict: 'id', ignoreDuplicates: true })
+        .abortSignal(AbortSignal.timeout(8000));
+      if (error) throw error;
 
       if (onSubAdded) onSubAdded();
       onClose();
     } catch (error) {
       console.error("Error adding subscription:", error);
-      alert("Failed to add subscription");
+      setErrorMessage('Could not add the subscription. Check your connection and try again.');
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };
@@ -56,6 +69,7 @@ export default function AddSubModal({ onClose, onSubAdded }) {
           <button 
             onClick={onClose}
             className="sheet-cancel"
+            disabled={loading}
           >
             Cancel
           </button>
@@ -65,8 +79,8 @@ export default function AddSubModal({ onClose, onSubAdded }) {
           <SubscriptionPicker value={name} onChange={setName} />
           
           <div>
-            <label className="native-label">Amount</label>
-            <input required type="text" inputMode="decimal" className="native-input" value={amount} onChange={e => setAmount(e.target.value)} placeholder="e.g. 1000.00" />
+            <label className="native-label" htmlFor="subscription-amount">Amount</label>
+            <input id="subscription-amount" required type="text" inputMode="decimal" className="native-input" value={amount} onChange={e => setAmount(e.target.value)} placeholder="e.g. 1000.00" />
           </div>
 
           <div>
@@ -82,6 +96,7 @@ export default function AddSubModal({ onClose, onSubAdded }) {
             </select>
           </div>
           
+          {errorMessage && <p className="settings-editor-error" role="alert">{errorMessage}</p>}
           <button type="submit" className="primary-button" disabled={loading} style={{ opacity: loading ? 0.7 : 1 }}>
             {loading ? 'Adding...' : 'Add Subscription'}
           </button>

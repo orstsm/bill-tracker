@@ -32,7 +32,7 @@ test('native paging commits only at rest and cleans up its listeners', async () 
   globalThis.cancelAnimationFrame = () => {};
   try {
     const source = readFileSync(new URL('../src/hooks/useSwipeNav.js', import.meta.url), 'utf8')
-      .replace(/^import .*;\n/, '')
+      .replace(/^import .*;\r?\n/, '')
       .replace('export default function useSwipeNav', 'function useSwipeNav');
     const hook = new Function('useCallback', 'useEffect', 'useRef', source + '\nreturn useSwipeNav;')(
       fn => fn, fn => effects.push(fn), value => ({ current: value })

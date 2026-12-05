@@ -800,6 +800,58 @@ select:focus-visible {
 .settings-row:last-child { border-bottom: 0; }
 .settings-label { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 570; }
 .settings-value { border: 0; background: transparent; color: var(--accent-strong); font-weight: 650; font-variant-numeric: tabular-nums; }
+.settings-money-row {
+  width: 100%;
+  gap: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--separator);
+  background: transparent;
+  color: var(--text-main);
+  text-align: start;
+}
+.settings-money-row:hover:not(:disabled) { background: var(--input-bg); }
+.settings-money-row .settings-value { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.settings-status { margin: 0; color: var(--text-muted); line-height: 1.45; }
+.settings-group > .settings-status { margin: 8px 4px 0; }
+.sync-status {
+  flex: none;
+  margin: 0;
+  padding: max(7px, env(safe-area-inset-top)) 14px 7px;
+  background: var(--card-bg);
+  border-bottom: 1px solid var(--separator);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 13px;
+}
+.settings-dialog {
+  width: min(100% - 28px, 410px);
+  max-height: calc(var(--visual-viewport-height, 100dvh) - 28px);
+  padding: 0;
+  border: 1px solid var(--separator);
+  border-radius: 22px;
+  background: var(--card-bg);
+  color: var(--text-main);
+  box-shadow: 0 16px 64px rgb(0 0 0 / 22%);
+}
+.settings-dialog::backdrop { background: rgb(0 0 0 / 42%); }
+.settings-dialog form { display: grid; gap: 12px; padding: 22px; }
+.settings-editor-header h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.025em; }
+.settings-editor-input { position: relative; }
+.settings-editor-input > span {
+  position: absolute;
+  inset: 0 auto 0 14px;
+  display: grid;
+  align-items: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.settings-editor-input .native-input { padding-inline-start: 35px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.settings-editor-input .native-input[aria-invalid="true"] { outline: 1px solid var(--danger); }
+.settings-editor-error { margin: 0; color: var(--danger); font-size: 14px; }
+.settings-editor-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 12px; margin-top: 4px; }
+.settings-editor-actions button:disabled { opacity: .65; }
+.bill-amount-field { display: inline-grid; gap: 4px; }
+.bill-amount-field small { color: var(--danger); font-size: 12px; }
 
 .tab-bar-wrap {
   flex: 0 0 auto;
