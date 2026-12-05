@@ -2,37 +2,34 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import BillerLogo from './BillerLogo';
+import { formatMoney, parseMoneyInput, toCentavos } from '../lib/money';
 
 const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) => {
-  const [localValue, setLocalValue] = useState(Number(bill.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 }));
-
-  useEffect(() => {
-    setLocalValue(Number(bill.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 }));
-  }, [bill.amount]);
+  const [draft, setDraft] = useState(null);
+  const [invalid, setInvalid] = useState(false);
+  const storedValue = formatMoney(bill.amount).replace('₱', '');
 
   const handleFocus = (e) => {
-    if (!readOnly) {
-      if (!isMobile) e.target.style.borderColor = 'var(--accent)';
-      if (localValue === '0.00' || localValue === '0') {
-        setLocalValue('');
-      }
-    }
+    if (readOnly) return;
+    if (!isMobile) e.target.style.borderColor = 'var(--accent)';
+    if (draft === null && toCentavos(bill.amount) === 0) setDraft('');
+    else e.currentTarget.select();
   };
 
   const handleBlur = (e) => {
-    if (!readOnly) {
-      if (!isMobile) e.target.style.borderColor = 'var(--glass-border)';
-      if (localValue === '') {
-        setLocalValue('0.00');
-        onAmountUpdate(bill.id, '0.00', bill.amount);
-      } else {
-        onAmountUpdate(bill.id, localValue, bill.amount);
-      }
+    if (readOnly) return;
+    if (!isMobile) e.target.style.borderColor = 'var(--glass-border)';
+    if (draft === null || !draft.trim()) {
+      setDraft(null);
+      return;
     }
-  };
-
-  const handleChange = (e) => {
-    setLocalValue(e.target.value);
+    const amount = parseMoneyInput(draft);
+    if (amount === null) {
+      setInvalid(true);
+      return;
+    }
+    setDraft(null);
+    if (toCentavos(amount) !== toCentavos(bill.amount)) onAmountUpdate(bill.id, amount);
   };
 
   const desktopStyle = {
@@ -50,18 +47,25 @@ const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) 
   };
 
   return (
-    <input
-      type="text"
-      inputMode="decimal"
-      aria-label={`Amount for ${bill.biller}`}
-      value={localValue}
-      onChange={handleChange}
-      readOnly={readOnly}
-      onBlur={handleBlur}
-      onFocus={handleFocus}
-      onClick={(e) => { if (isMobile) e.stopPropagation(); }}
-      style={isMobile ? mobileStyle : desktopStyle}
-    />
+    <span className="bill-amount-field">
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={`Amount for ${bill.biller}`}
+        aria-invalid={invalid}
+        value={readOnly ? storedValue : (draft ?? storedValue)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setInvalid(false);
+        }}
+        readOnly={readOnly}
+        onBlur={handleBlur}
+        onFocus={handleFocus}
+        onClick={(e) => { if (isMobile) e.stopPropagation(); }}
+        style={isMobile ? mobileStyle : desktopStyle}
+      />
+      {invalid && !readOnly && <small role="alert">Enter a valid peso amount.</small>}
+    </span>
   );
 };
 
@@ -94,13 +98,8 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
     );
   }
 
-  const handleAmountBlur = (billId, newValue, originalValue) => {
-    let cleanVal = String(newValue).replace(/,/g, '');
-    let numVal = parseFloat(cleanVal);
-    let origVal = parseFloat(originalValue);
-    if (!isNaN(numVal) && numVal !== origVal) {
-      setConfirmModal({ show: true, billId, amount: numVal });
-    }
+  const handleAmountBlur = (billId, amount) => {
+    setConfirmModal({ show: true, billId, amount });
   };
 
   const handleConfirmFinal = async (isFinal) => {

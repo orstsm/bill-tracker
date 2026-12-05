@@ -1,87 +1,65 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/auth';
-import { getCurrentMonthStr, withTimeout } from '../lib/utils';
+import { getCurrentMonthStr } from '../lib/utils';
+import { parseMoneyInput } from '../lib/money';
+import { writeCashWithdrawal } from '../lib/withdrawals';
 
-export default function WithdrawModal({ onClose, onWithdraw, isEarlyRollover }) {
+export default function WithdrawModal({ onClose, onWithdraw }) {
   const { user } = useAuth();
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const submitting = useRef(false);
+  const withdrawalId = useRef(null);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (submitting.current) return;
+    const parsed = parseMoneyInput(amount);
+    if (parsed === null || parsed <= 0) {
+      setErrorMessage('Enter an amount greater than ₱0 with up to two decimal places.');
+      return;
+    }
+
+    submitting.current = true;
     setLoading(true);
-
+    setErrorMessage('');
     try {
-      const currentMonth = getCurrentMonthStr();
-      const numAmount = parseFloat(amount.replace(/,/g, ''));
-      if (isNaN(numAmount) || numAmount <= 0) {
-        alert("Please enter a valid amount.");
-        setLoading(false);
-        return;
-      }
-
-      const withdrawalId = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : ('w_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9));
-
+      withdrawalId.current ??= crypto.randomUUID();
       const payload = {
-        id: withdrawalId,
-        month: currentMonth,
-        amount: numAmount,
-        reason: reason || 'Cash',
+        id: withdrawalId.current,
+        month: getCurrentMonthStr(),
+        amount: parsed,
+        reason: reason.trim() || 'Cash',
         date: new Date().toISOString(),
-        user_id: user.id
+        user_id: user.id,
       };
-
-      let success = false;
+      let saved = false;
       if (navigator.onLine) {
-        try {
-          const { error } = await withTimeout(
-            supabase.from('withdrawals').upsert(payload, { onConflict: 'id' }),
-            4000
-          );
-          if (error) throw error;
-          
-          if (isEarlyRollover) {
-            // Because we already snapshotted the funds for the new month, 
-            // a withdrawal tagged for the old calendar month must be manually deducted from the snapshot.
-            const { data: sData } = await supabase.from('settings').select('savings_account_balance').eq('user_id', user.id).maybeSingle();
-            if (sData) {
-              await supabase.from('settings').update({ savings_account_balance: sData.savings_account_balance - numAmount }).eq('user_id', user.id);
-            }
-          }
-          
-          success = true;
-        } catch (err) {
-          console.warn("Live withdrawal log failed or timed out, falling back to offline queue", err);
+        const { error, status } = await writeCashWithdrawal(supabase, payload);
+        if (error && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          setErrorMessage(error.code === 'PGRST202'
+            ? 'Withdrawals need the latest database update.'
+            : 'Could not save the withdrawal. Check your session and try again.');
+          return;
         }
+        saved = !error;
       }
-      
-      if (!success) {
-        const queueKey = `offline_withdrawals_${user.id}`;
-        const cacheKey = `offline_dashboard_data_${user.id}`;
-        const queue = JSON.parse(localStorage.getItem(queueKey) || localStorage.getItem('offline_withdrawals') || '[]');
-        if (!queue.some(item => item.id === payload.id)) {
-          queue.push(payload);
-        }
+      if (!saved) {
+        const queueKey = 'offline_withdrawals_' + user.id;
+        const queue = JSON.parse(localStorage.getItem(queueKey) || '[]');
+        if (!queue.some(entry => entry.id === payload.id)) queue.push(payload);
         localStorage.setItem(queueKey, JSON.stringify(queue));
-        
-        const cache = JSON.parse(localStorage.getItem(cacheKey) || localStorage.getItem('offline_dashboard_data') || '{}');
-        if (cache.wData) {
-          cache.wData.push(payload);
-          localStorage.setItem(cacheKey, JSON.stringify(cache));
-        }
-        alert("Network unreachable. Withdrawal saved locally and will sync later.");
       }
-
-      if (onWithdraw) onWithdraw();
+      onWithdraw?.();
       onClose();
     } catch (error) {
-      console.error("Error adding withdrawal:", error);
-      alert("Failed to log withdrawal");
+      console.error('Could not confirm the withdrawal', error);
+      setErrorMessage('Could not confirm the withdrawal. Try again.');
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -90,48 +68,24 @@ export default function WithdrawModal({ onClose, onWithdraw, isEarlyRollover }) 
     <div className="sheet-backdrop">
       <section className="ios-sheet" role="dialog" aria-modal="true" aria-labelledby="withdraw-title" data-no-swipe>
         <div className="sheet-grabber" />
-        <div className="sheet-header">
-          <h2 id="withdraw-title">Cash Withdrawal</h2>
-          <button 
-            onClick={onClose}
-            className="sheet-cancel"
-          >
-            Cancel
-          </button>
-        </div>
-        
+        <header className="sheet-header">
+          <h2 id="withdraw-title">Cash withdrawal</h2>
+          <button type="button" onClick={onClose} className="sheet-cancel" disabled={loading}>Cancel</button>
+        </header>
         <form onSubmit={handleSubmit} className="sheet-body">
           <div>
-            <label className="native-label">Amount</label>
-            <input 
-              type="number" 
-              inputMode="decimal"
-              required 
-              className="native-input"
-              value={amount} 
-              onChange={e => setAmount(e.target.value)}
-              placeholder="e.g. 5000"
-            />
+            <label className="native-label" htmlFor="withdrawal-amount">Amount</label>
+            <input id="withdrawal-amount" type="text" inputMode="decimal" required className="native-input"
+              value={amount} readOnly={loading} onChange={(event) => setAmount(event.target.value)} placeholder="e.g. 5000" />
           </div>
           <div>
-            <label className="native-label">Purpose</label>
-            <input 
-              type="text" 
-              required 
-              className="native-input"
-              value={reason} 
-              onChange={e => setReason(e.target.value)}
-              placeholder="e.g. Allowance, Budget"
-            />
+            <label className="native-label" htmlFor="withdrawal-purpose">Purpose</label>
+            <input id="withdrawal-purpose" type="text" required className="native-input"
+              value={reason} readOnly={loading} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Allowance" />
           </div>
-          
-          <button 
-            type="submit" 
-            disabled={loading}
-            className="primary-button"
-            style={{ opacity: loading ? 0.7 : 1 }}
-          >
-            {loading ? 'Logging...' : 'Log Withdrawal'}
+          {errorMessage && <p className="settings-editor-error" role="alert">{errorMessage}</p>}
+          <button type="submit" className="primary-button" disabled={loading}>
+            {loading ? 'Logging…' : 'Log withdrawal'}
           </button>
         </form>
       </section>

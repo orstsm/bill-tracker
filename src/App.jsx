@@ -26,7 +26,7 @@ function App() {
             </div>
           }
         >
-          <Dashboard />
+          <Dashboard key={user.id} />
         </Suspense>
       ) : (
         <Login />

@@ -22,7 +22,10 @@ import RemoveBillerModal from './RemoveBillerModal';
 import WithdrawModal from './WithdrawModal';
 import AddSubModal from './AddSubModal';
 import HeaderMascot from './HeaderMascot';
-import { calculateProjectedCash, sortMonthsDescending, parseDueDateLogic } from '../lib/utils';
+import SettingsMoneyEditor from './SettingsMoneyEditor';
+import { SETTINGS_FIELDS } from '../data/settingsFields';
+import { formatMoney as money } from '../lib/money';
+import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending, parseDueDateLogic } from '../lib/utils';
 import useVisualViewport from '../hooks/useVisualViewport';
 
 const CashLog = lazy(() => import('./CashLog'));
@@ -34,10 +37,18 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-const money = (value) => `₱${Number(value || 0).toLocaleString('en-PH', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})}`;
+function SettingsMoneyRow({ field, icon: Icon, amount, onEdit, disabled }) {
+  const { label } = SETTINGS_FIELDS[field];
+  return (
+    <button className="settings-row settings-money-row" type="button" disabled={disabled} onClick={() => onEdit(field)}>
+      <span className="settings-label"><Icon size={19} aria-hidden="true" /> {label}</span>
+      <span className="settings-value">
+        {money(amount)}
+        <ChevronDown size={15} aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
 
 const getAttentionMessage = (bills, subscriptions) => {
   const names = [...new Set([
@@ -286,10 +297,10 @@ export default function IosDashboard(props) {
     expandedPreviousMonth,
     setExpandedPreviousMonth,
     editingField,
-    editingValue,
-    setEditingValue,
     startEditingField,
     saveSettingsField,
+    settingsStatus,
+    dataStatus,
     setIsAddMenuOpen,
     isAddMenuOpen,
     setIsAddBillerOpen,
@@ -303,7 +314,14 @@ export default function IosDashboard(props) {
     showCloseMonthModal,
     setShowCloseMonthModal,
     pendingAutoRollover,
+    showAutomaticRollover,
+    dismissRollover,
     executeCloseMonth,
+    rolloverTarget,
+    rolloverCash,
+    rolloverSummary,
+    closingMonth,
+    rolloverError,
     isLastWeekOfMonth,
     getDaysUntilLastWeek,
     handleAmountUpdate,
@@ -436,9 +454,10 @@ export default function IosDashboard(props) {
 
   return (
     <div className="app-shell">
+      {dataStatus && <p className="sync-status" role="status">{dataStatus}</p>}
       <div className="swipe-viewport" ref={viewportRef}>
         <div className="swipe-track" ref={trackRef}>
-          <section className="app-page" aria-hidden={activeTab !== 'active'} inert={activeTab !== 'active' ? '' : undefined}>
+          <section className="app-page" aria-hidden={activeTab !== 'active'} inert={activeTab !== 'active'}>
             <div className="page-inner">
               <PageHeader
                 title="Bill Tracker"
@@ -533,7 +552,7 @@ export default function IosDashboard(props) {
             </div>
           </section>
 
-          <section className="app-page" aria-hidden={activeTab !== 'due'} inert={activeTab !== 'due' ? '' : undefined}>
+          <section className="app-page" aria-hidden={activeTab !== 'due'} inert={activeTab !== 'due'}>
             <div className="page-inner">
               <PageHeader title="Bills" mascot mascotActive={activeTab === 'due'} action={() => setIsAddMenuOpen(true)} actionLabel="Quick actions" />
               <div className="action-row" data-no-swipe>
@@ -608,7 +627,7 @@ export default function IosDashboard(props) {
             </div>
           </section>
 
-          <section className="app-page" aria-hidden={activeTab !== 'cashLog'} inert={activeTab !== 'cashLog' ? '' : undefined}>
+          <section className="app-page" aria-hidden={activeTab !== 'cashLog'} inert={activeTab !== 'cashLog'}>
             <div className="page-inner">
               <PageHeader title="Activity" mascot mascotActive={activeTab === 'cashLog'} eyebrow="Cash flow and completed months" action={() => setIsWithdrawOpen(true)} actionLabel="Log a cash withdrawal" />
               <Suspense fallback={<div className="surface empty-state"><div className="loading-spinner" aria-label="Loading activity" /></div>}>
@@ -627,59 +646,29 @@ export default function IosDashboard(props) {
             </div>
           </section>
 
-          <section className="app-page" aria-hidden={activeTab !== 'settings'} inert={activeTab !== 'settings' ? '' : undefined}>
+          <section className="app-page" aria-hidden={activeTab !== 'settings'} inert={activeTab !== 'settings'}>
             <div className="page-inner">
               <PageHeader title="Settings" mascot mascotActive={activeTab === 'settings'} eyebrow="Account and monthly plan" />
               <section className="settings-group">
                 <p className="settings-caption">Starting funds</p>
                 <div className="surface">
-                  <div className="settings-row">
-                    <span className="settings-label"><Wallet size={19} /> Savings balance</span>
-                    {editingField === 'savings' ? (
-                      <input className="native-input" style={{ width: 130, textAlign: 'right' }} inputMode="decimal" value={editingValue} onChange={(event) => setEditingValue(event.target.value)} onBlur={saveSettingsField} onKeyDown={(event) => event.key === 'Enter' && saveSettingsField()} autoFocus />
-                    ) : (
-                      <button className="settings-value" type="button" onClick={() => startEditingField('savings')}>{money(settings.savings)} ›</button>
-                    )}
-                  </div>
-                  <div className="settings-row">
-                    <span className="settings-label"><Banknote size={19} /> Monthly income</span>
-                    {editingField === 'income' ? (
-                      <input className="native-input" style={{ width: 130, textAlign: 'right' }} inputMode="decimal" value={editingValue} onChange={(event) => setEditingValue(event.target.value)} onBlur={saveSettingsField} onKeyDown={(event) => event.key === 'Enter' && saveSettingsField()} autoFocus />
-                    ) : (
-                      <button className="settings-value" type="button" onClick={() => startEditingField('income')}>{money(settings.income)} ›</button>
-                    )}
-                  </div>
+                  <SettingsMoneyRow field="savings" icon={Wallet} amount={settings.savings} onEdit={startEditingField} disabled={loading} />
+                  <SettingsMoneyRow field="income" icon={Banknote} amount={settings.income} onEdit={startEditingField} disabled={loading} />
                 </div>
               </section>
               <section className="settings-group">
                 <p className="settings-caption">Cash forecast</p>
                 <div className="surface">
-                  <div className="settings-row">
-                    <span className="settings-label"><CalendarDays size={19} /> Weekly cash budget</span>
-                    {editingField === 'weeklyBudget' ? (
-                      <input
-                        className="native-input"
-                        aria-label="Weekly cash budget"
-                        style={{ width: 130, textAlign: 'right' }}
-                        inputMode="decimal"
-                        value={editingValue}
-                        onChange={(event) => setEditingValue(event.target.value)}
-                        onBlur={saveSettingsField}
-                        onKeyDown={(event) => event.key === 'Enter' && saveSettingsField()}
-                        autoFocus
-                      />
-                    ) : (
-                      <button className="settings-value" type="button" onClick={() => startEditingField('weeklyBudget')}>{money(settings.weeklyBudget)} ›</button>
-                    )}
-                  </div>
+                  <SettingsMoneyRow field="weeklyBudget" icon={CalendarDays} amount={settings.weeklyBudget} onEdit={startEditingField} disabled={loading} />
                 </div>
+                {settingsStatus && <p className="accordion-meta settings-status" role="status">{settingsStatus}</p>}
               </section>
               <section className="settings-group">
                 <p className="settings-caption">Month end</p>
                 <div className="surface">
                   <div className="settings-row">
                     <span><strong>Close and rollover</strong><br /><span className="accordion-meta">Carry available cash into next month</span></span>
-                    <button className="settings-value" type="button" onClick={() => setShowCloseMonthModal(true)}>Review ›</button>
+                    <button className="settings-value" type="button" disabled={loading} onClick={() => setShowCloseMonthModal(true)}>Review ›</button>
                   </div>
                 </div>
               </section>
@@ -790,37 +779,56 @@ export default function IosDashboard(props) {
         </div>
       )}
 
-      {isAddBillerOpen && <AddBillerModal onClose={() => setIsAddBillerOpen(false)} onBillerAdded={() => fetchDashboardData(true)} />}
+      {isAddBillerOpen && (
+        <AddBillerModal
+          billingMonth={dashboardData.appActiveMonth || getCurrentMonthStr()}
+          onClose={() => setIsAddBillerOpen(false)}
+          onBillerAdded={() => fetchDashboardData(true)}
+        />
+      )}
       {isRemoveBillerOpen && <RemoveBillerModal onClose={() => setIsRemoveBillerOpen(false)} onBillerRemoved={() => fetchDashboardData(true)} />}
-      {isWithdrawOpen && <WithdrawModal onClose={() => setIsWithdrawOpen(false)} onWithdraw={() => fetchDashboardData(true)} isEarlyRollover={Boolean(dashboardData.earlyRolloverMonth)} />}
+      {isWithdrawOpen && <WithdrawModal onClose={() => setIsWithdrawOpen(false)} onWithdraw={() => fetchDashboardData(true)} />}
       {isAddSubOpen && <AddSubModal onClose={() => setIsAddSubOpen(false)} onSubAdded={() => fetchDashboardData(true)} />}
 
-      {pendingAutoRollover && (
-        <div className="sheet-backdrop">
-          <section className="ios-sheet" role="dialog" aria-modal="true" aria-labelledby="rollover-title" data-no-swipe>
-            <div className="sheet-grabber" />
-            <header className="sheet-header"><h2 id="rollover-title">Finish {pendingAutoRollover}</h2></header>
-            <div className="sheet-body">
-              <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: 1.5 }}>To keep your totals accurate, carry your remaining {money(netPosition)} into the new month.</p>
-              <button className="primary-button" type="button" onClick={() => executeCloseMonth(pendingAutoRollover)}>Rollover now</button>
-            </div>
-          </section>
-        </div>
+      {editingField && (
+        <SettingsMoneyEditor
+          key={editingField}
+          field={editingField}
+          amount={settings[editingField]}
+          onCancel={() => startEditingField(null)}
+          onSave={saveSettingsField}
+        />
       )}
 
-      {showCloseMonthModal && (
-        <div className="sheet-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowCloseMonthModal(false)}>
+      {(showAutomaticRollover || showCloseMonthModal) && (
+        <div className="sheet-backdrop">
           <section className="ios-sheet" role="dialog" aria-modal="true" aria-labelledby="close-month-title" data-no-swipe>
             <div className="sheet-grabber" />
             <header className="sheet-header">
-              <h2 id="close-month-title">{isLastWeekOfMonth() ? 'Close the month?' : 'Not available yet'}</h2>
-              <button className="sheet-cancel" type="button" onClick={() => setShowCloseMonthModal(false)}>Cancel</button>
+              <h2 id="close-month-title">{rolloverTarget} rollover</h2>
+              <button className="sheet-cancel" type="button" disabled={closingMonth} onClick={dismissRollover}>{pendingAutoRollover ? 'Later' : 'Cancel'}</button>
             </header>
             <div className="sheet-body">
-              {isLastWeekOfMonth() ? (
+              {dashboardData.earlyRolloverMonth && !pendingAutoRollover ? (
+                <p className="settings-status">This month is already closed.</p>
+              ) : pendingAutoRollover || isLastWeekOfMonth() ? (
                 <>
-                  <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: 1.5 }}>This marks remaining bills paid and carries {money(netPosition)} into your savings balance for next month.</p>
-                  <button className="primary-button" type="button" onClick={() => executeCloseMonth()}>Close &amp; Rollover</button>
+                  <div>
+                    {[
+                      ['Savings balance', money(settings.savings)],
+                      ['Monthly income', money(settings.income)],
+                      ['Cash bills', `−${money(rolloverSummary.billsThisMonth)}`],
+                      ['Cash withdrawals', `−${money(rolloverSummary.totalWithdrawn)}`],
+                      ['Carry into savings', money(rolloverCash)],
+                    ].map(([label, value]) => (
+                      <div className="detail-row" key={label}><span>{label}</span><strong>{value}</strong></div>
+                    ))}
+                  </div>
+                  <p className="settings-status">Closing marks the remaining bills paid and resets monthly income.</p>
+                  {rolloverError && <p className="settings-editor-error" role="alert">{rolloverError}</p>}
+                  <button className="primary-button" type="button" disabled={closingMonth || loading} onClick={executeCloseMonth}>
+                    {closingMonth ? 'Closing…' : 'Close & rollover'}
+                  </button>
                 </>
               ) : (
                 <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: 1.5 }}>Month-end rollover opens in {getDaysUntilLastWeek()} day{getDaysUntilLastWeek() === 1 ? '' : 's'}.</p>

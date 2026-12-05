@@ -1,51 +1,58 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { useAuth } from '../context/auth';
 import BillerPicker from './BillerPicker';
 
-export default function AddBillerModal({ onClose, onBillerAdded }) {
-  const { user } = useAuth();
+export default function AddBillerModal({ onClose, onBillerAdded, billingMonth }) {
   const [biller, setBiller] = useState('');
   const [statementDate, setStatementDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [channel, setChannel] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const saving = useRef(false);
+  const ids = useRef(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving.current) return;
+    if (!biller.trim()) {
+      setErrorMessage('Choose or enter a biller.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setErrorMessage('Reconnect to add this biller.');
+      return;
+    }
+    saving.current = true;
     setLoading(true);
+    setErrorMessage('');
 
     try {
-      // Add to recurring_bills
-      const { error: rbError } = await supabase.from('recurring_bills').insert({
-        biller,
-        statement_date: statementDate,
-        due_date: dueDate,
-        channel,
-        user_id: user.id
-      });
-      if (rbError) throw rbError;
-
-      // Add instance to bills for current month
-      const currentMonth = new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
-      const { error: bError } = await supabase.from('bills').insert({
-        biller,
-        month: currentMonth,
-        statement_date: statementDate,
-        due_date: dueDate,
-        channel,
-        amount: 0,
-        status: 'Unpaid',
-        user_id: user.id
-      });
-      if (bError) throw bError;
+      ids.current ??= { p_template_id: crypto.randomUUID(), p_bill_id: crypto.randomUUID() };
+      const { error } = await supabase.rpc('add_recurring_biller', {
+        ...ids.current,
+        p_month: billingMonth,
+        p_biller: biller.trim(),
+        p_statement_date: statementDate,
+        p_due_date: dueDate,
+        p_channel: channel,
+      }).abortSignal(AbortSignal.timeout(8000));
+      if (error?.code === '40001') {
+        setErrorMessage('The billing month closed on another device. Review the refreshed month and try again.');
+        onBillerAdded?.();
+        return;
+      }
+      if (error) throw error;
 
       if (onBillerAdded) onBillerAdded();
       onClose();
     } catch (error) {
       console.error("Error adding biller:", error);
-      alert("Failed to add biller");
+      setErrorMessage(error.code === 'PGRST202'
+        ? 'Adding billers needs the latest database update.'
+        : 'Could not confirm the new biller. Try again.');
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };
@@ -59,6 +66,7 @@ export default function AddBillerModal({ onClose, onBillerAdded }) {
           <button 
             onClick={onClose}
             className="sheet-cancel"
+            disabled={loading}
           >
             Cancel
           </button>
@@ -95,6 +103,7 @@ export default function AddBillerModal({ onClose, onBillerAdded }) {
               onChange={e => setChannel(e.target.value)}
             />
           </div>
+          {errorMessage && <p className="settings-editor-error" role="alert">{errorMessage}</p>}
           <button 
             type="submit" 
             disabled={loading}

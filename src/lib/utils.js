@@ -1,13 +1,16 @@
+import { DEFAULT_WEEKLY_BUDGET, toCentavos } from './money.js';
+
+export function getBillingMonth(offset = 0, date = new Date()) {
+  const month = new Date(date.getFullYear(), date.getMonth() + offset, 1);
+  return month.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+}
+
 export function getCurrentMonthStr() {
-  const d = new Date();
-  return d.toLocaleString('default', { month: 'long', year: 'numeric' });
+  return getBillingMonth();
 }
 
 export function getNextMonthStr() {
-  const d = new Date();
-  d.setDate(1); // Set to 1st to prevent overflow on months with 31 days
-  d.setMonth(d.getMonth() + 1);
-  return d.toLocaleString('default', { month: 'long', year: 'numeric' });
+  return getBillingMonth(1);
 }
 
 export function sortMonthsDescending(monthsArray) {
@@ -65,17 +68,17 @@ export function withTimeout(promise, ms = 5000) {
   });
 }
 
-export function getMondaysUntilNextFifth() {
-  const now = new Date();
-  
-  // Find the last day of the current month
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-
-  let count = 0;
+export function getRemainingMondays(billingMonth, now = new Date()) {
   let current = new Date(now);
   current.setHours(0, 0, 0, 0);
+  if (billingMonth && billingMonth !== getBillingMonth(0, now)) {
+    const start = new Date(billingMonth);
+    if (!Number.isFinite(start.getTime()) || start < current) return 0;
+    current = start;
+  }
+  const endOfMonth = new Date(current.getFullYear(), current.getMonth() + 1, 0);
 
-  // Count Mondays (where getDay() === 1) until the end of the current month
+  let count = 0;
   while (current <= endOfMonth) {
     if (current.getDay() === 1) {
       count++;
@@ -86,9 +89,9 @@ export function getMondaysUntilNextFifth() {
   return count;
 }
 
-export function calculateProjectedCash(netPosition, remainingMondays, weeklyBudget = 5000) {
-  const available = Number(netPosition) || 0;
+export function calculateProjectedCash(netPosition, remainingMondays, weeklyBudget = DEFAULT_WEEKLY_BUDGET) {
+  const available = toCentavos(netPosition);
   const mondays = Math.max(0, Number(remainingMondays) || 0);
-  const budget = Math.max(0, Number(weeklyBudget) || 0);
-  return available - (mondays * budget);
+  const budget = Math.max(0, toCentavos(weeklyBudget));
+  return (available - (mondays * budget)) / 100;
 }
