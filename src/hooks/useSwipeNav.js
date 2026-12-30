@@ -55,7 +55,13 @@ export default function useSwipeNav({ activeIndex, count, onIndexChange, disable
       // Fallback for iOS versions without scrollend; momentum resets the timer.
       timer = window.setTimeout(settle, 160);
     };
-    const onTouchStart = () => { touching = true; };
+    const onTouchStart = ({ target }) => {
+      touching = true;
+      // If the touched element leaves the page, its touchend never reaches the
+      // viewport, and the pager would wait for that finger forever.
+      target.addEventListener('touchend', onTouchEnd, { once: true, passive: true });
+      target.addEventListener('touchcancel', onTouchEnd, { once: true, passive: true });
+    };
     const onTouchEnd = () => {
       touching = false;
       clearTimeout(timer);
