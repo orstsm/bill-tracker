@@ -49,6 +49,12 @@ export function resolveWeeklyBudget(databaseValue, localValue) {
   return DEFAULT_WEEKLY_BUDGET;
 }
 
+// "CC", "BPI CC" and "BPICC" are credit cards; "Savings Account" is not.
+// close_billing_month applies the same rule in SQL. Change both together.
+export function isCreditCardChannel(channel) {
+  return /CC(?![A-Z])/.test((channel || '').toUpperCase());
+}
+
 export function summarizeMonth(bills, withdrawals) {
   let billCentavos = 0;
   let paidCentavos = 0;
@@ -58,7 +64,7 @@ export function summarizeMonth(bills, withdrawals) {
   for (const bill of bills) {
     const paid = bill.status === 'Paid';
     if (paid) countPaid++;
-    if ((bill.channel || '').toUpperCase().includes('CC')) continue;
+    if (isCreditCardChannel(bill.channel)) continue;
     const amount = toCentavos(bill.amount);
     billCentavos += amount;
     if (paid) paidCentavos += amount;

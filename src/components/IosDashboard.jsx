@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
+  Bell,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -22,9 +23,12 @@ import RemoveBillerModal from './RemoveBillerModal';
 import WithdrawModal from './WithdrawModal';
 import AddSubModal from './AddSubModal';
 import HeaderMascot from './HeaderMascot';
+import ReminderList from './ReminderList';
+import ReminderSheet from './ReminderSheet';
 import SettingsMoneyEditor from './SettingsMoneyEditor';
 import { SETTINGS_FIELDS } from '../data/settingsFields';
 import { formatMoney as money } from '../lib/money';
+import { isReminderDue } from '../lib/reminders';
 import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending, parseDueDateLogic } from '../lib/utils';
 import useVisualViewport from '../hooks/useVisualViewport';
 
@@ -50,10 +54,11 @@ function SettingsMoneyRow({ field, icon: Icon, amount, onEdit, disabled }) {
   );
 }
 
-const getAttentionMessage = (bills, subscriptions) => {
+const getAttentionMessage = (bills, subscriptions, reminders) => {
   const names = [...new Set([
     ...bills.map((bill) => bill.biller),
     ...subscriptions.map((subscription) => subscription.name),
+    ...reminders.map((reminder) => reminder.title),
   ].filter(Boolean))];
 
   if (names.length === 0) return '';
@@ -97,14 +102,15 @@ function MetricCard({ label, value, tone, foot, progress, onClick }) {
   );
 }
 
-function SegmentedControl({ value, onChange }) {
-  const items = [
-    { id: 'current', label: 'This Month' },
-    { id: 'upcoming', label: 'Upcoming' },
-    { id: 'subscriptions', label: 'Subscriptions', compactLabel: 'Subs' },
-  ];
+const HOME_SEGMENTS = [
+  { id: 'current', label: 'This Month' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'subscriptions', label: 'Subscriptions', compactLabel: 'Subs' },
+];
+
+function SegmentedControl({ items, label, value, onChange }) {
   return (
-    <div className="segmented-control" role="tablist" aria-label="Home content" data-no-swipe>
+    <div className="segmented-control" role="tablist" aria-label={label} data-no-swipe>
       {items.map((item) => (
         <button
           className="segment-button"
@@ -273,6 +279,7 @@ export default function IosDashboard(props) {
   const billsOverviewRef = useRef(null);
   const pendingBillFocusRef = useRef(null);
   const pendingSettingsEditRef = useRef(null);
+  const [billsView, setBillsView] = useState('bills');
 
   const {
     activeTab,
@@ -311,6 +318,9 @@ export default function IosDashboard(props) {
     isRemoveBillerOpen,
     isWithdrawOpen,
     isAddSubOpen,
+    reminders,
+    editingReminder,
+    setEditingReminder,
     showCloseMonthModal,
     setShowCloseMonthModal,
     pendingAutoRollover,
@@ -345,7 +355,13 @@ export default function IosDashboard(props) {
     [netPosition, remainingMondays, settings.weeklyBudget]
   );
 
-  const { urgentBills, dueSubscriptions, unpaidCurrentBills, attentionMessage } = useMemo(() => {
+  const dueReminders = useMemo(
+    () => reminders.reminders.filter((reminder) => isReminderDue(reminder)),
+    [reminders.reminders]
+  );
+  const attentionCount = actionItemsDue + dueReminders.length;
+
+  const { urgentBills, dueSubscriptions, unpaidCurrentBills } = useMemo(() => {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
 
@@ -380,15 +396,14 @@ export default function IosDashboard(props) {
     });
 
     const _unpaidCurrentBills = dashboardData.currentBills.filter((bill) => bill.status !== 'Paid');
-    const _attentionMessage = getAttentionMessage(_urgentBills, _dueSubscriptions);
 
     return {
       urgentBills: _urgentBills,
       dueSubscriptions: _dueSubscriptions,
       unpaidCurrentBills: _unpaidCurrentBills,
-      attentionMessage: _attentionMessage,
     };
   }, [dashboardData]);
+  const attentionMessage = getAttentionMessage(urgentBills, dueSubscriptions, dueReminders);
 
   useEffect(() => {
     if (activeTab !== 'due') {
@@ -434,12 +449,22 @@ export default function IosDashboard(props) {
 
   const viewBills = () => {
     setDetailSheet(null);
+    setBillsView('bills');
     pendingBillFocusRef.current = firstDueBillId;
     navigateToTab('due');
     if (activeTab === 'due' && firstDueBillId) {
       pendingBillFocusRef.current = null;
       window.requestAnimationFrame(() => setScrollToBillId(firstDueBillId));
     }
+  };
+
+  const viewAttention = () => {
+    if (actionItemsDue > 0) {
+      viewBills();
+      return;
+    }
+    setBillsView('reminders');
+    navigateToTab('due');
   };
 
   const editWeeklyBudget = () => {
@@ -466,13 +491,13 @@ export default function IosDashboard(props) {
                 actionLabel="Quick actions"
               />
 
-              {actionItemsDue > 0 && (
+              {attentionCount > 0 && (
                 <button
                   className="notice-button"
                   type="button"
                   onClick={(event) => {
                     event.currentTarget.blur();
-                    viewBills();
+                    viewAttention();
                   }}
                 >
                   <AlertCircle size={18} aria-hidden="true" />
@@ -495,7 +520,7 @@ export default function IosDashboard(props) {
                 <MetricCard label="Unpaid bills" value={String(unpaidActiveCount)} foot={`${money(remainingThisMonth)} remaining`} progress={progressPercent} onClick={() => setDetailSheet('unpaid')} />
               </div>
 
-              <SegmentedControl value={homeTab} onChange={setHomeTab} />
+              <SegmentedControl items={HOME_SEGMENTS} label="Home content" value={homeTab} onChange={setHomeTab} />
 
               {loading ? (
                 <div className="empty-state"><div className="loading-spinner" aria-label="Loading" /></div>
@@ -522,7 +547,7 @@ export default function IosDashboard(props) {
                   {!isMonthListExpanded && (
                     <PugMascot
                       compact={false}
-                      inline={actionItemsDue > 0}
+                      inline={attentionCount > 0}
                       unpaidCount={unpaidActiveCount}
                       onOpenBills={viewBills}
                     />
@@ -554,75 +579,103 @@ export default function IosDashboard(props) {
 
           <section className="app-page" aria-hidden={activeTab !== 'due'} inert={activeTab !== 'due'}>
             <div className="page-inner">
-              <PageHeader title="Bills" mascot mascotActive={activeTab === 'due'} action={() => setIsAddMenuOpen(true)} actionLabel="Quick actions" />
-              <div className="action-row" data-no-swipe>
-                <button className="action-button secondary" type="button" onClick={() => setIsRemoveBillerOpen(true)}><FileText size={17} /> Manage Billers</button>
-                <button className="action-button" type="button" onClick={() => setIsWithdrawOpen(true)}><MinusCircle size={17} /> Withdraw Cash</button>
-              </div>
-
-              <div className="bills-overview" ref={billsOverviewRef}>
-                <button
-                  className="bills-highlight-card"
-                  type="button"
-                  aria-expanded={billsOverviewExpanded}
-                  aria-controls="current-unpaid-bills"
-                  onClick={() => setBillsOverviewExpanded((expanded) => !expanded)}
-                  data-no-swipe
-                >
-                  <span className="bills-highlight-pill">
-                    <span className="bills-highlight-count">{unpaidActiveCount} unpaid</span>
-                    <span className="bills-highlight-dot">·</span>
-                    <span className="bills-highlight-amount">{money(remainingThisMonth)} remaining</span>
-                    <ChevronDown className={`bills-highlight-chevron${billsOverviewExpanded ? ' is-expanded' : ''}`} size={18} aria-hidden="true" />
-                  </span>
-                </button>
-
-                {billsOverviewExpanded && (
-                  <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label={`${dashboardData.appActiveMonth} unpaid bills`}>
-                    <div className="bills-expanded-heading">
-                      <strong>{dashboardData.appActiveMonth}</strong>
-                      <span>{unpaidCurrentBills.length} unpaid</span>
-                    </div>
-                    <BillList bills={unpaidCurrentBills} {...billListProps} />
-                  </section>
-                )}
-              </div>
-
-              {urgentBills.length > 0 && (
-                <section className="section-gap">
-                  <div className="section-heading">
-                    <h2>Bills due soon</h2>
-                    <span className="accordion-meta">Within 7 days</span>
+              <PageHeader
+                title="Bills"
+                mascot
+                mascotActive={activeTab === 'due'}
+                action={() => billsView === 'reminders' ? setEditingReminder({}) : setIsAddMenuOpen(true)}
+                actionLabel={billsView === 'reminders' ? 'Add reminder' : 'Quick actions'}
+              />
+              <SegmentedControl
+                items={[
+                  { id: 'bills', label: 'Bills' },
+                  { id: 'reminders', label: dueReminders.length ? `Reminders (${dueReminders.length})` : 'Reminders' },
+                ]}
+                label="Bills and reminders"
+                value={billsView}
+                onChange={setBillsView}
+              />
+              {billsView === 'reminders' ? (
+                <ReminderList
+                  reminders={reminders.reminders}
+                  needsSetup={reminders.needsSetup}
+                  onComplete={reminders.complete}
+                  onRestore={reminders.restore}
+                  onEdit={setEditingReminder}
+                  onAdd={() => setEditingReminder({})}
+                />
+              ) : (
+                <>
+                  <div className="action-row" data-no-swipe>
+                    <button className="action-button secondary" type="button" onClick={() => setIsRemoveBillerOpen(true)}><FileText size={17} /> Manage Billers</button>
+                    <button className="action-button" type="button" onClick={() => setIsWithdrawOpen(true)}><MinusCircle size={17} /> Withdraw Cash</button>
                   </div>
-                  <div className="surface">
-                    <BillList bills={urgentBills} {...billListProps} />
-                  </div>
-                </section>
-              )}
 
-              {dueSubscriptions.length > 0 && (
-                <section className="section-gap">
-                  <div className="section-heading">
-                    <h2>Subscriptions renewing soon</h2>
-                    <span className="accordion-meta">Within 5 days</span>
-                  </div>
-                  <div className="surface">
-                    <SubscriptionList
-                      subscriptions={dueSubscriptions}
-                      onIgnoreRenew={handleIgnoreRenew}
-                      onCancelSub={handleCancelSub}
-                    />
-                  </div>
-                </section>
-              )}
+                  <div className="bills-overview" ref={billsOverviewRef}>
+                    <button
+                      className="bills-highlight-card"
+                      type="button"
+                      aria-expanded={billsOverviewExpanded}
+                      aria-controls="current-unpaid-bills"
+                      onClick={() => setBillsOverviewExpanded((expanded) => !expanded)}
+                      data-no-swipe
+                    >
+                      <span className="bills-highlight-pill">
+                        <span className="bills-highlight-count">{unpaidActiveCount} unpaid</span>
+                        <span className="bills-highlight-dot">·</span>
+                        <span className="bills-highlight-amount">{money(remainingThisMonth)} remaining</span>
+                        <ChevronDown className={`bills-highlight-chevron${billsOverviewExpanded ? ' is-expanded' : ''}`} size={18} aria-hidden="true" />
+                      </span>
+                    </button>
 
-              {urgentBills.length === 0 && dueSubscriptions.length === 0 && (
-                <section className="section-gap">
-                  <EmptyState
-                    title="All caught up"
-                    detail="No bills due in the next 7 days and no subscriptions renewing in the next 5 days."
-                  />
-                </section>
+                    {billsOverviewExpanded && (
+                      <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label={`${dashboardData.appActiveMonth} unpaid bills`}>
+                        <div className="bills-expanded-heading">
+                          <strong>{dashboardData.appActiveMonth}</strong>
+                          <span>{unpaidCurrentBills.length} unpaid</span>
+                        </div>
+                        <BillList bills={unpaidCurrentBills} {...billListProps} />
+                      </section>
+                    )}
+                  </div>
+
+                  {urgentBills.length > 0 && (
+                    <section className="section-gap">
+                      <div className="section-heading">
+                        <h2>Bills due soon</h2>
+                        <span className="accordion-meta">Within 7 days</span>
+                      </div>
+                      <div className="surface">
+                        <BillList bills={urgentBills} {...billListProps} />
+                      </div>
+                    </section>
+                  )}
+
+                  {dueSubscriptions.length > 0 && (
+                    <section className="section-gap">
+                      <div className="section-heading">
+                        <h2>Subscriptions renewing soon</h2>
+                        <span className="accordion-meta">Within 5 days</span>
+                      </div>
+                      <div className="surface">
+                        <SubscriptionList
+                          subscriptions={dueSubscriptions}
+                          onIgnoreRenew={handleIgnoreRenew}
+                          onCancelSub={handleCancelSub}
+                        />
+                      </div>
+                    </section>
+                  )}
+
+                  {urgentBills.length === 0 && dueSubscriptions.length === 0 && (
+                    <section className="section-gap">
+                      <EmptyState
+                        title="All caught up"
+                        detail="No bills due in the next 7 days and no subscriptions renewing in the next 5 days."
+                      />
+                    </section>
+                  )}
+                </>
               )}
             </div>
           </section>
@@ -693,8 +746,8 @@ export default function IosDashboard(props) {
             <button className="tab-button" type="button" key={id} aria-current={activeTab === id ? 'page' : undefined} onClick={() => navigateToTab(id)}>
               <div style={{ position: 'relative', display: 'inline-flex' }}>
                 <Icon aria-hidden="true" />
-                {id === 'due' && actionItemsDue > 0 && (
-                  <span className="tab-badge">{actionItemsDue}</span>
+                {id === 'due' && attentionCount > 0 && (
+                  <span className="tab-badge">{attentionCount}</span>
                 )}
               </div>
               <span>{label}</span>
@@ -728,52 +781,25 @@ export default function IosDashboard(props) {
               <h2 id="add-action-title">Quick Actions</h2>
               <button className="sheet-cancel" type="button" onClick={() => setIsAddMenuOpen(false)}>Cancel</button>
             </header>
-            <div className="sheet-body" style={{ gap: 10 }}>
-              <button
-                className="action-button"
-                type="button"
-                onClick={() => {
-                  setIsAddMenuOpen(false);
-                  setIsWithdrawOpen(true);
-                }}
-                style={{
-                  minHeight: 52,
-                  fontSize: 16,
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  padding: '14px 18px',
-                  borderRadius: 14,
-                  gap: 12,
-                }}
-              >
-                <MinusCircle size={20} style={{ color: 'var(--danger)' }} />
-                <span>Add Withdrawal</span>
-              </button>
-
-              <button
-                className="action-button secondary"
-                type="button"
-                onClick={() => {
-                  setIsAddMenuOpen(false);
-                  setIsAddBillerOpen(true);
-                }}
-                style={{
-                  minHeight: 52,
-                  fontSize: 16,
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  padding: '14px 18px',
-                  borderRadius: 14,
-                  gap: 12,
-                }}
-              >
-                <Plus size={20} style={{ color: 'var(--accent-strong)' }} />
-                <span>Add Biller</span>
-              </button>
+            <div className="sheet-body quick-actions">
+              {[
+                { label: 'Add Withdrawal', icon: MinusCircle, tone: 'danger', open: () => setIsWithdrawOpen(true) },
+                { label: 'Add Biller', icon: Plus, open: () => setIsAddBillerOpen(true) },
+                { label: 'Add Reminder', icon: Bell, open: () => setEditingReminder({}) },
+              ].map(({ label, icon: Icon, tone, open }) => (
+                <button
+                  className="action-button secondary"
+                  type="button"
+                  key={label}
+                  onClick={() => {
+                    setIsAddMenuOpen(false);
+                    open();
+                  }}
+                >
+                  <Icon className={tone} size={20} aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
           </section>
         </div>
@@ -789,6 +815,15 @@ export default function IosDashboard(props) {
       {isRemoveBillerOpen && <RemoveBillerModal onClose={() => setIsRemoveBillerOpen(false)} onBillerRemoved={() => fetchDashboardData(true)} />}
       {isWithdrawOpen && <WithdrawModal onClose={() => setIsWithdrawOpen(false)} onWithdraw={() => fetchDashboardData(true)} />}
       {isAddSubOpen && <AddSubModal onClose={() => setIsAddSubOpen(false)} onSubAdded={() => fetchDashboardData(true)} />}
+
+      {editingReminder && (
+        <ReminderSheet
+          reminder={editingReminder}
+          onClose={() => setEditingReminder(null)}
+          onSave={reminders.save}
+          onDelete={reminders.remove}
+        />
+      )}
 
       {editingField && (
         <SettingsMoneyEditor

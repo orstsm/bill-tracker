@@ -1,5 +1,73 @@
 import { createClient } from '@supabase/supabase-js';
 import { buildTelegramReminder } from '../src/lib/telegramReminders.js';
+import { buildReminderMessage } from '../src/lib/reminderMessage.js';
+
+async function sendTelegram({ botToken, chatId, text }) {
+  const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+    }),
+  });
+
+  if (!tgRes.ok) {
+    const tgErr = await tgRes.text();
+    console.error('Telegram API Error:', tgErr);
+    throw new Error(`Telegram API Error: ${tgErr}`);
+  }
+}
+
+async function sendBillAlert(supabase, ownerUserId, telegram) {
+  // Fetch unpaid bills and active subscriptions strictly for OWNER_USER_ID
+  const { data: bills, error: billsError } = await supabase
+    .from('bills')
+    .select('*')
+    .eq('user_id', ownerUserId)
+    .neq('status', 'Paid')
+    .gt('amount', 0);
+
+  const { data: subscriptions, error: subsError } = await supabase
+    .from('subscriptions')
+    .select('*')
+    .eq('user_id', ownerUserId)
+    .eq('status', 'Active');
+
+  if (billsError) throw billsError;
+  if (subsError) throw subsError;
+
+  if ((!bills || bills.length === 0) && (!subscriptions || subscriptions.length === 0)) {
+    return 'No action items found.';
+  }
+
+  const { message, dueBills, dueSubs } = buildTelegramReminder({ bills, subscriptions });
+  if (!message) return 'No bills or subscriptions due soon.';
+
+  await sendTelegram({ ...telegram, text: message });
+  return `Successfully sent Telegram alert for ${dueBills.length} bills and ${dueSubs.length} subscriptions.`;
+}
+
+async function sendReminderAlert(supabase, ownerUserId, telegram) {
+  const { data: reminders, error } = await supabase
+    .from('reminders')
+    .select('*')
+    .eq('user_id', ownerUserId)
+    .is('completed_at', null)
+    .not('due_on', 'is', null);
+
+  if (['PGRST205', '42P01'].includes(error?.code)) return 'Reminders are not set up in the database yet.';
+  if (error) throw error;
+
+  const { message, count } = buildReminderMessage(reminders || []);
+  if (!message) return 'No reminders due.';
+
+  await sendTelegram({ ...telegram, text: message });
+  return `Sent ${count} reminder${count === 1 ? '' : 's'}.`;
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -41,58 +109,22 @@ export default async function handler(req, res) {
     global: { fetch: (url, options) => fetch(url, { ...options, cache: 'no-store' }) },
   });
 
-  try {
-    // 4. Fetch unpaid bills and active subscriptions strictly for OWNER_USER_ID
-    const { data: bills, error: billsError } = await supabase
-      .from('bills')
-      .select('*')
-      .eq('user_id', ownerUserId)
-      .neq('status', 'Paid')
-      .gt('amount', 0);
-
-    const { data: subscriptions, error: subsError } = await supabase
-      .from('subscriptions')
-      .select('*')
-      .eq('user_id', ownerUserId)
-      .eq('status', 'Active');
-
-    if (billsError) throw billsError;
-    if (subsError) throw subsError;
-
-    if ((!bills || bills.length === 0) && (!subscriptions || subscriptions.length === 0)) {
-      return res.status(200).json({ message: 'No action items found.' });
+  const telegram = { botToken: telegramBotToken, chatId: telegramChatId };
+  const run = async (sendAlert) => {
+    try {
+      return { message: await sendAlert(supabase, ownerUserId, telegram) };
+    } catch (error) {
+      console.error('Cron Error:', error);
+      return { error: error.message };
     }
+  };
 
-    const { message, dueBills, dueSubs } = buildTelegramReminder({ bills, subscriptions });
-    if (!message) {
-      return res.status(200).json({ message: 'No bills or subscriptions due soon.' });
-    }
+  // Bills go first and on their own, so reminders can never hold back a bill alert.
+  const bills = await run(sendBillAlert);
+  const reminders = await run(sendReminderAlert);
 
-    // 8. Dispatch to Telegram
-    const tgUrl = `https://api.telegram.org/bot${telegramBotToken}/sendMessage`;
-    const tgRes = await fetch(tgUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        chat_id: telegramChatId,
-        text: message,
-        parse_mode: 'HTML',
-      }),
-    });
-
-    if (!tgRes.ok) {
-      const tgErr = await tgRes.text();
-      console.error('Telegram API Error:', tgErr);
-      throw new Error(`Telegram API Error: ${tgErr}`);
-    }
-
-    return res.status(200).json({
-      message: `Successfully sent Telegram alert for ${dueBills.length} bills and ${dueSubs.length} subscriptions.`
-    });
-  } catch (error) {
-    console.error('Cron Error:', error);
-    return res.status(500).json({ error: error.message });
-  }
+  return res.status(bills.error || reminders.error ? 500 : 200).json({
+    ...bills,
+    reminders: reminders.message || `Failed: ${reminders.error}`,
+  });
 }
