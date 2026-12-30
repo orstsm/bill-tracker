@@ -5,7 +5,7 @@ export const MOUTHS = ['smile', 'M', 'S', 'E', 'A', 'O'];
 const SOUNDS = {
   hi: 'AE', "i'm": 'AEM', billy: 'MESE',
   you: 'EO', have: 'AM', unpaid: 'ASMAES', bill: 'MES', bills: 'MES', still: 'SES', on: 'AS', the: 'SE', list: 'SES',
-  all: 'OS', your: 'EO', are: 'A', paid: 'MAES', nice: 'SAES', work: 'OES',
+  good: 'SOS', job: 'SAM', keeping: 'SEMES', up: 'AM', with: 'OES', your: 'EO',
 };
 const SMALL_NUMBERS = [
   'SEOO', 'OAS', 'SO', 'SOE', 'MO', 'MAEM', 'SES', 'SEMES', 'AES', 'SAES', 'SES', 'ESEMES', 'SOEM', 'SOSES',

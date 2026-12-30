@@ -7,10 +7,11 @@ import { mouthTiming, planSpeech } from '../lib/speech';
 
 const GREETING = "Hi, I'm Billy!";
 const FIRST_WORD_SECONDS = 0.6;
+const PAUSE_BETWEEN_TALKS_MS = 5000;
 
 const statusFor = (count) => count > 0
   ? `You have ${count} unpaid bill${count === 1 ? '' : 's'} still on the list.`
-  : 'All your bills are paid. Nice work!';
+  : 'Good job on keeping up with your bills!';
 
 const wordDelay = (seconds) => ({ animationDelay: `${(FIRST_WORD_SECONDS + seconds).toFixed(2)}s` });
 
@@ -20,11 +21,11 @@ function Words({ text, startTimes }) {
   ));
 }
 
-// Billy says hello once each time Home opens. spokenRef belongs to the page, so
-// he does not start over when the month list is opened and closed.
-export default function BillyGreeting({ active, compact = false, unpaidCount, spokenRef, onOpenBills }) {
+// While Home is open, Billy says his line, leaves it up to read, and says it again.
+export default function BillyGreeting({ active, compact = false, unpaidCount, onOpenBills }) {
   const shown = usePageShown(active);
-  const [speaking, setSpeaking] = useState(() => !spokenRef.current);
+  const [speaking, setSpeaking] = useState(true);
+  const [arriving, setArriving] = useState(true); // The bubble pops up only the first time.
   const status = statusFor(unpaidCount);
   const greetingWords = GREETING.split(' ').length;
   const speech = useMemo(() => {
@@ -33,15 +34,20 @@ export default function BillyGreeting({ active, compact = false, unpaidCount, sp
   }, [status]);
 
   useEffect(() => {
-    if (shown) return;
-    spokenRef.current = false;
-    setSpeaking(true);
-  }, [shown, spokenRef]);
+    if (!shown) {
+      setSpeaking(true);
+      setArriving(true);
+      return undefined;
+    }
+    if (speaking) return undefined;
+    const timer = window.setTimeout(() => setSpeaking(true), PAUSE_BETWEEN_TALKS_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown, speaking]);
 
   const handleAnimationEnd = (event) => {
     if (!event.target.classList.contains('billy-next')) return;
-    spokenRef.current = true;
     setSpeaking(false);
+    setArriving(false);
   };
 
   const openBills = (event) => {
@@ -60,7 +66,7 @@ export default function BillyGreeting({ active, compact = false, unpaidCount, sp
 
   return (
     <button
-      className={`billy-greeting${shown ? ' is-open' : ''}${shown && speaking ? ' is-speaking' : ''}`}
+      className={`billy-greeting${shown ? ' is-open' : ''}${shown && speaking ? ' is-speaking' : ''}${shown && arriving ? ' is-arriving' : ''}`}
       type="button"
       onClick={openBills}
       onAnimationEnd={handleAnimationEnd}
@@ -68,11 +74,13 @@ export default function BillyGreeting({ active, compact = false, unpaidCount, sp
       style={{ '--speech': `${speech.seconds}s` }}
     >
       <span className="billy-speaker" aria-hidden="true">
-        <span className="billy-nod">
-          <img src={sitImage} alt="" draggable="false" />
-          <img className="billy-eyes" src={blinkImage} alt="" draggable="false" />
-          <span className="billy-mouth">
-            <img src={mouthsImage} alt="" draggable="false" style={{ animationTimingFunction: speech.timing }} />
+        <span className="billy-hop">
+          <span className="billy-nod">
+            <img src={sitImage} alt="" draggable="false" />
+            <img className="billy-eyes" src={blinkImage} alt="" draggable="false" />
+            <span className="billy-mouth">
+              <img src={mouthsImage} alt="" draggable="false" style={{ animationTimingFunction: speech.timing }} />
+            </span>
           </span>
         </span>
       </span>

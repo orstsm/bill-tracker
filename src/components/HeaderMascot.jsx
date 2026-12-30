@@ -99,13 +99,34 @@ function setSteps(mascot, scene) {
   mascot.style.setProperty('--steps', Math.max(1, Math.round(distance / stepLength)));
 }
 
-function replay(mascot, scene) {
-  const isMoving = mascot.getAnimations({ subtree: true }).some(({ playState }) => playState === 'running');
-  if (isMoving || !mascot.classList.contains('is-playing')) return;
+// Each step of a scene starts when the animation of the step before it ends.
+// Never queue two animations on one element: Safari draws only the last of them.
+const NEXT_STEP = {
+  walk: {
+    'billy-ready': 'out', 'billy-out': 'turn', 'billy-face-left': 'home', 'billy-home': 'face',
+    'billy-face-right': 'sigh', 'billy-sigh': 'done',
+  },
+  coin: {
+    'billy-ready': 'out', 'billy-out': 'catch', 'billy-catch': 'turn', 'billy-face-left': 'home', 'billy-home': 'face',
+    'billy-face-right': 'drop', 'billy-drop': 'done',
+  },
+};
+
+function play(mascot, scene) {
+  if (scene !== 'ride') {
+    setSteps(mascot, scene);
+    mascot.dataset.step = 'ready';
+    return;
+  }
   mascot.classList.remove('is-playing');
-  setSteps(mascot, scene);
   void mascot.offsetWidth; // Lets the browser notice, so the animations start over.
   mascot.classList.add('is-playing');
+}
+
+function replay(mascot, scene) {
+  if (!mascot.classList.contains('is-playing')) return;
+  const isMoving = mascot.getAnimations({ subtree: true }).some(({ playState }) => playState === 'running');
+  if (!isMoving) play(mascot, scene);
 }
 
 // Decorative only. Each scene plays once when its tab opens, or when tapped, and
@@ -116,8 +137,16 @@ export default function HeaderMascot({ scene, active = true }) {
   const mascotRef = useRef(null);
 
   useLayoutEffect(() => {
-    if (shown) setSteps(mascotRef.current, scene);
+    const mascot = mascotRef.current;
+    if (!shown || scene === 'ride') return undefined;
+    play(mascot, scene);
+    return () => { delete mascot.dataset.step; };
   }, [shown, scene]);
+
+  const handleAnimationEnd = ({ animationName }) => {
+    const next = NEXT_STEP[scene]?.[animationName];
+    if (next) mascotRef.current.dataset.step = next;
+  };
 
   return (
     <span
@@ -125,6 +154,7 @@ export default function HeaderMascot({ scene, active = true }) {
       className={`header-mascot is-${scene}${shown ? ' is-playing' : ''}`}
       aria-hidden="true"
       onClick={() => replay(mascotRef.current, scene)}
+      onAnimationEnd={handleAnimationEnd}
     >
       <Scene />
     </span>

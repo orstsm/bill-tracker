@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mouthTiming, planSpeech } from '../src/lib/speech.js';
 
 const LINE = "Hi, I'm Billy! You have 10 unpaid bills still on the list.";
@@ -34,4 +35,21 @@ test('the mouth timing only ever moves forward', () => {
   const percents = [...mouthTiming(planSpeech(LINE)).matchAll(/ ([\d.]+)%/g)].map((match) => Number(match[1]));
   assert.deepEqual(percents, [...percents].sort((a, b) => a - b));
   assert.equal(percents.at(-1), 100);
+});
+
+test('Billy knows every word of both lines he says on Home', () => {
+  const source = readFileSync(new URL('../src/lib/speech.js', import.meta.url), 'utf8');
+  const lines = `${LINE} You have 1 unpaid bill still on the list. Good job on keeping up with your bills!`;
+  for (const word of lines.toLowerCase().replace(/[.,!]/g, '').split(' ').filter((item) => !/^\d+$/.test(item))) {
+    assert.match(source, new RegExp(`(^|[\\s"])${word}"?: '`, 'm'), `no mouth shapes for "${word}"`);
+  }
+});
+
+test('the walking scenes never queue two animations on one element', () => {
+  const css = ['../src/index.css', '../src/billy-walk.css']
+    .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+  const queued = [...css.matchAll(/animation(?:-name)?:([^;]*billy-[^;]*);/g)]
+    .map((match) => match[1].match(/billy-[a-z-]+/g))
+    .filter((names) => names.length > 1);
+  assert.deepEqual(queued, [], 'Safari draws only the last of two queued animations');
 });
