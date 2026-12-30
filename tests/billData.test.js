@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBillingMonth } from '../src/lib/billingMonth.js';
 import { createBillWriter } from '../src/lib/billWrites.js';
-import { isCreditCardChannel, summarizeMonth } from '../src/lib/money.js';
+import { billTotals, isCreditCardChannel, summarizeMonth } from '../src/lib/money.js';
 import { ensureUpcomingBills } from '../src/lib/recurringBills.js';
 import { getRemainingMondays, parseDueDateLogic } from '../src/lib/utils.js';
 import { oldestOpenMonth } from '../src/lib/withdrawals.js';
@@ -33,6 +33,17 @@ test('only credit card channels are left out of cash totals', () => {
     { amount: 9000, status: 'Unpaid', channel: 'BPI CC' },
   ], []);
   assert.equal(summary.billsThisMonth, 1500);
+});
+
+test('the list total leaves out credit card bills and says what is missing', () => {
+  assert.deepEqual(billTotals([
+    { amount: 0.1, status: 'Paid', channel: 'GCash' },
+    { amount: '0.2', status: 'Unpaid', channel: 'BDO Account' },
+    { amount: 9000, status: 'Unpaid', channel: 'BPI CC' },
+    { amount: 0, status: 'Unpaid', channel: 'GCash' },
+    { amount: null, status: 'Paid' },
+  ]), { total: 0.3, count: 4, missingCount: 1, creditCardCount: 1 });
+  assert.deepEqual(billTotals([]), { total: 0, count: 0, missingCount: 0, creditCardCount: 0 });
 });
 
 const template = { biller: 'BPI', statement_date: '20 - Previous', due_date: '10 - Current', channel: 'GCash' };

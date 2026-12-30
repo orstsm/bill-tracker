@@ -55,6 +55,23 @@ export function isCreditCardChannel(channel) {
   return /CC(?![A-Z])/.test((channel || '').toUpperCase());
 }
 
+// The total under a month's bills. Credit card bills are left out, as they are
+// in summarizeMonth, because they are not paid from cash.
+export function billTotals(bills) {
+  let total = 0;
+  let count = 0;
+  let missingCount = 0;
+
+  for (const bill of bills) {
+    if (isCreditCardChannel(bill.channel)) continue;
+    const amount = toCentavos(bill.amount);
+    total += amount;
+    count++;
+    if (amount === 0 && bill.status !== 'Paid') missingCount++;
+  }
+  return { total: total / 100, count, missingCount, creditCardCount: bills.length - count };
+}
+
 export function summarizeMonth(bills, withdrawals) {
   let billCentavos = 0;
   let paidCentavos = 0;

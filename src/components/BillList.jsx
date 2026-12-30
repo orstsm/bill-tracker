@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import BillerLogo from './BillerLogo';
-import { formatMoney, parseMoneyInput, toCentavos } from '../lib/money';
+import { billTotals, formatMoney, parseMoneyInput, toCentavos } from '../lib/money';
 
 const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) => {
   const [draft, setDraft] = useState(null);
@@ -69,7 +69,25 @@ const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) 
   );
 };
 
-export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory = false, urgencyMap = {}, scrollToBillId = null, onScrollComplete }) {
+function BillTotal({ bills }) {
+  const { total, count, missingCount, creditCardCount } = billTotals(bills);
+  const details = [
+    `${count} bill${count === 1 ? '' : 's'}`,
+    missingCount > 0 && `${missingCount} with no amount yet`,
+    creditCardCount > 0 && `${creditCardCount} credit card bill${creditCardCount === 1 ? '' : 's'} not included`,
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className="bill-total">
+      <span className="bill-total-copy">
+        <strong>Total bills</strong>
+        <span>{details}</span>
+      </span>
+      <strong className="bill-total-amount">{formatMoney(total)}</strong>
+    </div>
+  );
+}
+
+export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory = false, showTotal = false, urgencyMap = {}, scrollToBillId = null, onScrollComplete }) {
   const [confirmModal, setConfirmModal] = useState({ show: false, billId: null, amount: 0 });
   const [savingId, setSavingId] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
@@ -319,6 +337,8 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
           );
         })}
       </div>
+
+      {showTotal && <BillTotal bills={bills} />}
 
       {/* Confirmation Modal via Portal to escape backdrop-filter containing block */}
       {confirmModal.show && createPortal(
