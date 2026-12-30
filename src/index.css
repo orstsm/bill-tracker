@@ -505,6 +505,7 @@ textarea:focus-visible {
   height: 13px;
   background: radial-gradient(closest-side, rgba(0, 0, 0, .2), transparent);
 }
+.billy-hop,
 .billy-nod { position: absolute; inset: 0; transform-origin: 50% 100%; }
 .billy-nod img,
 .billy-mouth { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
@@ -541,10 +542,11 @@ textarea:focus-visible {
 .billy-bubble .billy-next { color: var(--accent-strong); font-weight: 700; }
 .is-open .billy-bubble { opacity: 1; }
 
-.is-speaking .billy-nod { animation: billy-hop .6s ease-in-out, billy-nod 1.3s ease-in-out .6s 3; }
-.is-speaking .billy-eyes { animation: billy-blink 3s linear; }
+.is-speaking .billy-hop { animation: billy-hop .6s ease-in-out; }
+.is-speaking .billy-nod { animation: billy-nod 1.3s ease-in-out .6s 3; }
+.is-open .billy-eyes { animation: billy-blink 4s linear infinite; }
 .is-speaking .billy-mouth img { animation: billy-mouths var(--speech) steps(6) .6s; }
-.is-speaking .billy-bubble { animation: billy-bubble .4s cubic-bezier(.2, 1.3, .4, 1) .3s backwards; }
+.is-arriving .billy-bubble { animation: billy-bubble .4s cubic-bezier(.2, 1.3, .4, 1) .3s backwards; }
 .is-speaking .billy-word,
 .is-speaking .billy-next { animation: fade-in .2s ease-out backwards; }
 
@@ -587,7 +589,8 @@ textarea:focus-visible {
 .billy span { inset: 0; }
 
 .is-walk .billy-go { right: 78px; }
-.billy .billy-sigh { transform-origin: 50% 100%; }
+.billy .billy-sigh,
+.billy .billy-bob { transform-origin: 50% 100%; }
 .billy-walker .billy-turn { transform-origin: 35px 100%; }
 .billy-walker .billy-nose { transform-origin: 43.67px 26px; }
 .billy .billy-puff { inset: 30px auto auto 70px; width: 13px; height: 9px; opacity: 0; }
@@ -630,51 +633,40 @@ textarea:focus-visible {
 .billy-snooze b:nth-child(2) { left: 96px; top: -11px; font-size: 12px; animation-delay: .42s; }
 .billy-snooze b:nth-child(3) { left: 105px; top: -21px; font-size: 14px; animation-delay: .84s; }
 
-/* He walks out, turns, walks home. --steps comes from HeaderMascot.jsx. */
+/* The walking scenes, one step at a time: HeaderMascot.jsx sets data-step, and
+   --steps to fit the phone. The plain values are where each step ends. */
 .header-mascot {
   --step: .44s;
   --walk: calc(var(--steps, 6) * var(--step));
-  --out: .4s;
-  --turn: calc(var(--out) + var(--walk));
-  --back: calc(var(--turn) + .5s);
-  --home: calc(var(--back) + var(--walk));
-  --rest: calc(var(--home) + .5s);
 }
-.header-mascot.is-coin {
-  --out: .55s;
-  --back: calc(var(--turn) + .95s);
-}
-.is-walk.is-playing .billy-go,
-.is-coin.is-playing .billy-go {
-  animation: billy-out var(--walk) linear var(--out) forwards, billy-home var(--walk) linear var(--back) forwards;
-}
-.is-playing .billy-turn {
-  animation: billy-face-left .2s ease-in-out calc(var(--back) - .28s) forwards, billy-face-right .2s ease-in-out calc(var(--home) + .08s) forwards;
-}
-.is-playing .billy-bob,
-.is-playing .billy-wag {
-  animation: billy-bob calc(var(--step) / 2) ease-in-out var(--out), billy-bob calc(var(--step) / 2) ease-in-out var(--back);
-  animation-iteration-count: calc(var(--steps) * 2);
-}
-.is-playing .billy-wag { animation-name: billy-wag, billy-wag; }
-.is-playing .billy-nose {
-  animation: billy-nose var(--step) ease-in-out var(--out) var(--steps), billy-nose var(--step) ease-in-out var(--back) var(--steps);
-}
-.is-walk.is-playing .billy-sigh { animation: billy-sigh 3.3s ease-in-out var(--rest); }
-.is-walk.is-playing .billy-happy { animation: billy-hide 3.3s linear var(--rest); }
-.is-walk.is-playing .billy-sad { animation: billy-show 3.3s linear var(--rest); }
-.is-walk.is-playing .billy-puff { animation: billy-puff 3.3s ease-out var(--rest); }
+[data-step="ready"] .billy-bob { animation: billy-ready .45s ease-in-out; }
+
+:is([data-step="out"], [data-step="catch"], [data-step="turn"]) .billy-go { transform: translateX(100%); }
+[data-step="out"] .billy-go { animation: billy-out var(--walk) linear; }
+[data-step="home"] .billy-go { animation: billy-home var(--walk) linear; }
+
+:is([data-step="turn"], [data-step="home"]) .billy-turn { transform: scaleX(-1); }
+[data-step="turn"] .billy-turn { animation: billy-face-left .22s ease-in-out; }
+[data-step="face"] .billy-turn { animation: billy-face-right .22s ease-in-out; }
+
+:is([data-step="out"], [data-step="home"]) .billy-bob { animation: billy-bob calc(var(--step) / 2) ease-in-out infinite; }
+:is([data-step="out"], [data-step="home"]) .billy-wag { animation: billy-wag calc(var(--step) / 2) ease-in-out infinite; }
+:is([data-step="out"], [data-step="home"]) .billy-nose { animation: billy-nose var(--step) ease-in-out infinite; }
+
+[data-step="sigh"] .billy-sigh { animation: billy-sigh 3.3s ease-in-out; }
+[data-step="sigh"] .billy-happy { animation: billy-hide 3.3s linear; }
+[data-step="sigh"] .billy-sad { animation: billy-show 3.3s linear; }
+[data-step="sigh"] .billy-puff { animation: billy-puff 3.3s ease-out; }
 
 /* The peso rolls ahead of him, hops into his mouth, and drops where it began. */
-.is-coin.is-playing .billy-coin-go {
-  animation: billy-out calc(var(--walk) * .8) cubic-bezier(.2, .6, .4, 1) .1s forwards, billy-home .01s linear var(--home) forwards;
-}
-.is-playing .billy-toss .billy-coin { animation: billy-roll calc(var(--walk) * .8) cubic-bezier(.2, .6, .4, 1) .1s; }
-.is-playing .billy-toss {
-  animation: billy-catch .24s linear calc(var(--turn) + .18s) forwards, billy-drop .5s linear var(--rest) forwards;
-}
-.is-playing .billy-held { animation: billy-hold calc(var(--rest) - var(--turn) - .4s) linear calc(var(--turn) + .4s); }
-.is-coin.is-playing .billy-happy { animation: billy-dip .4s ease-in-out calc(var(--turn) + .04s), billy-dip .4s ease-in-out calc(var(--rest) - .14s); }
+:is([data-step="out"], [data-step="catch"]) .billy-coin-go { transform: translateX(100%); }
+[data-step="out"] .billy-coin-go { animation: billy-coin-out calc(var(--walk) * .8) cubic-bezier(.2, .6, .4, 1); }
+[data-step="out"] .billy-toss .billy-coin { animation: billy-roll calc(var(--walk) * .8) cubic-bezier(.2, .6, .4, 1); }
+[data-step="catch"] .billy-toss { transform: translate(-7.7px, -13.9px); animation: billy-catch .34s linear; }
+:is([data-step="turn"], [data-step="home"], [data-step="face"]) .billy-toss { opacity: 0; }
+:is([data-step="turn"], [data-step="home"], [data-step="face"]) .billy-held { opacity: 1; }
+[data-step="drop"] .billy-toss { animation: billy-drop .5s linear; }
+:is([data-step="catch"], [data-step="drop"]) .billy-happy { animation: billy-dip .34s ease-in-out; }
 
 .is-ride.is-playing .billy-go { animation: billy-ride 11s; }
 .is-playing .billy-cog { animation: billy-cog 11s; }
@@ -699,9 +691,14 @@ textarea:focus-visible {
 @keyframes billy-mouths { to { transform: translateX(-100%); } }
 @keyframes billy-bubble { from { opacity: 0; transform: scale(.5); } }
 
-@keyframes billy-out { to { transform: translateX(100%); } }
+@keyframes billy-ready {
+  35% { transform: scale(1.02, .95); }
+  70% { transform: scale(.99, 1.03); }
+}
+@keyframes billy-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes billy-coin-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
 @keyframes billy-home { from { transform: translateX(100%); } to { transform: translateX(0); } }
-@keyframes billy-face-left { to { transform: scaleX(-1); } }
+@keyframes billy-face-left { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
 @keyframes billy-face-right { from { transform: scaleX(-1); } to { transform: scaleX(1); } }
 @keyframes billy-bob { 50% { transform: translateY(-.8px); } }
 @keyframes billy-wag {
@@ -736,17 +733,15 @@ textarea:focus-visible {
 @keyframes billy-roll { to { transform: rotate(720deg); } }
 @keyframes billy-dip { 45% { transform: rotate(5deg) translateY(2px); } }
 @keyframes billy-catch {
-  0% { transform: none; }
-  60% { transform: translate(-3px, -18px); }
-  99% { opacity: 1; }
-  100% { transform: translate(-7.7px, -13.9px); opacity: 0; }
+  0%, 25% { transform: translate(0, 0); }
+  70% { transform: translate(-3px, -18px); }
+  100% { transform: translate(-7.7px, -13.9px); }
 }
-@keyframes billy-hold { from, to { opacity: 1; } }
 @keyframes billy-drop {
-  0% { transform: translate(-7.7px, -13.9px); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, 1, .6); }
+  0% { transform: translate(-7.7px, -13.9px); animation-timing-function: cubic-bezier(.5, 0, 1, .6); }
   45% { transform: translate(-3px, 0); animation-timing-function: ease-out; }
   70% { transform: translate(-1px, -5px); animation-timing-function: ease-in; }
-  100% { transform: none; opacity: 1; }
+  100% { transform: translate(0, 0); }
 }
 
 @keyframes billy-ride {

@@ -253,7 +253,6 @@ export default function IosDashboard(props) {
   const billsOverviewRef = useRef(null);
   const pendingBillFocusRef = useRef(null);
   const pendingSettingsEditRef = useRef(null);
-  const billySpokenRef = useRef(false);
   const [billyMoves, toggleBillyMoves] = useBillyMotion();
   const [billsView, setBillsView] = useState('bills');
 
@@ -485,7 +484,6 @@ export default function IosDashboard(props) {
                 <BillyGreeting
                   compact
                   active={activeTab === 'active'}
-                  spokenRef={billySpokenRef}
                   unpaidCount={unpaidActiveCount}
                   onOpenBills={viewBills}
                 />
@@ -525,7 +523,6 @@ export default function IosDashboard(props) {
                   {!isMonthListExpanded && (
                     <BillyGreeting
                       active={activeTab === 'active'}
-                      spokenRef={billySpokenRef}
                       unpaidCount={unpaidActiveCount}
                       onOpenBills={viewBills}
                     />
