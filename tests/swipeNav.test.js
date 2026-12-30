@@ -42,7 +42,7 @@ test('native paging commits only at rest and cleans up its listeners', async () 
     effects.forEach(fn => { const cleanup = fn(); if (cleanup) cleanups.push(cleanup); });
     result.scrollToIndex(1);
     assert.deepEqual(scrolls.at(-1), { left: 390, behavior: 'smooth' });
-    listeners.get('touchstart')();
+    listeners.get('touchstart')({ target: viewport });
     listeners.get('scroll')();
     listeners.get('scrollend')();
     assert.deepEqual(selected, [], 'no React commit while finger is down');
@@ -57,6 +57,15 @@ test('native paging commits only at rest and cleans up its listeners', async () 
     assert.deepEqual(scrolls.at(-1), { left: 2532, behavior: 'instant' });
     listeners.get('scrollend')();
     assert.deepEqual(selected, [1, 3]);
+
+    const removedButton = new Map();
+    listeners.get('touchstart')({ target: { addEventListener: (name, fn) => removedButton.set(name, fn) } });
+    result.scrollToIndex(2);
+    listeners.get('scroll')();
+    removedButton.get('touchend')();
+    listeners.get('scrollend')();
+    assert.deepEqual(selected, [1, 3, 2], 'a finger lifted from a removed button is not waited for');
+
     window.matchMedia = () => ({ matches: true });
     result.scrollToIndex(0);
     assert.equal(scrolls.at(-1).behavior, 'instant');

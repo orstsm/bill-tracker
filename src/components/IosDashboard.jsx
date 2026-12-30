@@ -24,6 +24,7 @@ import WithdrawModal from './WithdrawModal';
 import AddSubModal from './AddSubModal';
 import BillyGreeting from './BillyGreeting';
 import HeaderMascot from './HeaderMascot';
+import useBillyMotion from '../hooks/useBillyMotion';
 import ReminderList from './ReminderList';
 import ReminderSheet from './ReminderSheet';
 import SettingsMoneyEditor from './SettingsMoneyEditor';
@@ -253,6 +254,7 @@ export default function IosDashboard(props) {
   const pendingBillFocusRef = useRef(null);
   const pendingSettingsEditRef = useRef(null);
   const billySpokenRef = useRef(false);
+  const [billyMoves, toggleBillyMoves] = useBillyMotion();
   const [billsView, setBillsView] = useState('bills');
 
   const {
@@ -452,7 +454,7 @@ export default function IosDashboard(props) {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${billyMoves ? '' : ' is-billy-still'}`}>
       {dataStatus && <p className="sync-status" role="status">{dataStatus}</p>}
       <div className="swipe-viewport" ref={viewportRef}>
         <div className="swipe-track" ref={trackRef}>
@@ -698,6 +700,15 @@ export default function IosDashboard(props) {
                   <div className="settings-row">
                     <span><strong>Close and rollover</strong><br /><span className="accordion-meta">Carry available cash into next month</span></span>
                     <button className="settings-value" type="button" disabled={loading} onClick={() => setShowCloseMonthModal(true)}>Review ›</button>
+                  </div>
+                </div>
+              </section>
+              <section className="settings-group">
+                <p className="settings-caption">Billy</p>
+                <div className="surface">
+                  <div className="settings-row">
+                    <span><strong id="billy-motion-label">Animations</strong><br /><span className="accordion-meta">Walking, fetching and talking</span></span>
+                    <button className="settings-switch" type="button" role="switch" aria-checked={billyMoves} aria-labelledby="billy-motion-label" onClick={toggleBillyMoves}><span /></button>
                   </div>
                 </div>
               </section>

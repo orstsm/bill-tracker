@@ -783,10 +783,8 @@ textarea:focus-visible {
   animation-play-state: paused;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .billy-greeting *,
-  .header-mascot * { animation: none !important; }
-}
+.is-billy-still .billy-greeting *,
+.is-billy-still .header-mascot * { animation: none !important; }
 
 .accordion-header {
   width: 100%;
@@ -926,6 +924,30 @@ textarea.native-input { display: block; resize: vertical; line-height: 1.4; }
 .settings-money-row:hover:not(:disabled) { background: var(--input-bg); }
 .settings-money-row .settings-value { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .settings-status { margin: 0; color: var(--text-muted); line-height: 1.45; }
+.settings-switch {
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+  transition: background-color .2s ease;
+}
+.settings-switch[aria-checked="true"] { background: var(--accent); }
+.settings-switch span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+  transition: transform .2s ease;
+}
+.settings-switch[aria-checked="true"] span { transform: translateX(20px); }
 .settings-group > .settings-status { margin: 8px 4px 0; }
 .sync-status {
   flex: none;
@@ -1368,8 +1390,11 @@ textarea.native-input { display: block; resize: vertical; line-height: 1.4; }
   .ios-sheet { align-self: center; }
 }
 
+/* Billy is left out: his own switch in Settings decides (useBillyMotion.js). */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  :not(.billy-greeting *, .header-mascot *),
+  *::before,
+  *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
