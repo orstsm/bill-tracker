@@ -16,3 +16,14 @@ export function writeUnpaidBill(client, userId, billId, payload) {
   return client.from('bills').update(payload).eq('id', billId).eq('user_id', userId)
     .or(eligible).select('id').maybeSingle().abortSignal(AbortSignal.timeout(8000));
 }
+
+const UNDO = {
+  paid: { change: { status: 'Unpaid', paid_date: null }, only: 'status.eq.Paid' },
+  final: { change: { is_final: false, final_date: null }, only: 'status.neq.Paid,status.is.null' },
+};
+
+export function undoBill(client, userId, billId, field) {
+  const { change, only } = UNDO[field];
+  return client.from('bills').update(change).eq('id', billId).eq('user_id', userId)
+    .or(only).select('id').maybeSingle().abortSignal(AbortSignal.timeout(8000));
+}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
@@ -23,18 +23,19 @@ import RemoveBillerModal from './RemoveBillerModal';
 import WithdrawModal from './WithdrawModal';
 import AddSubModal from './AddSubModal';
 import BillyGreeting from './BillyGreeting';
+import CashLog from './CashLog';
 import HeaderMascot from './HeaderMascot';
 import useBillyMotion from '../hooks/useBillyMotion';
 import ReminderList from './ReminderList';
 import ReminderSheet from './ReminderSheet';
 import SettingsMoneyEditor from './SettingsMoneyEditor';
 import { SETTINGS_FIELDS } from '../data/settingsFields';
-import { billTotals, formatMoney as money } from '../lib/money';
+import { parseDueDate } from '../lib/dueDates';
+import { billTotals, formatMoney as money, toCentavos } from '../lib/money';
 import { isReminderDue } from '../lib/reminders';
-import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending, parseDueDateLogic } from '../lib/utils';
+import { billyStatus } from '../lib/speech';
+import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending } from '../lib/utils';
 import useVisualViewport from '../hooks/useVisualViewport';
-
-const CashLog = lazy(() => import('./CashLog'));
 
 const NAV_ITEMS = [
   { id: 'active', label: 'Home', icon: Home },
@@ -166,6 +167,7 @@ function DetailSheet({ type, onClose, data, onViewBills, onEditBudget }) {
         ['Monthly income', money(data.settings.income)],
         ['Bills this month', `−${money(data.summary.billsThisMonth)}`],
         ['Cash withdrawn', `−${money(data.summary.totalWithdrawn)}`],
+        ...data.openMonthOutflows.map(({ month, amount }) => [`${month}, not closed yet`, `−${money(amount)}`]),
         ['Available now', money(data.netPosition)],
       ],
     },
@@ -190,7 +192,7 @@ function DetailSheet({ type, onClose, data, onViewBills, onEditBudget }) {
       title: 'Unpaid Bills',
       rows: [
         ['Bills remaining', String(data.unpaidCount)],
-        ['Amount remaining', money(data.remainingThisMonth)],
+        ['Amount remaining', money(data.unpaidAmount)],
         ['Bills requiring attention', String(data.actionItemsDue)],
       ],
     },
@@ -223,7 +225,7 @@ function DetailSheet({ type, onClose, data, onViewBills, onEditBudget }) {
   );
 }
 
-function HistorySections({ historyMonths, expandedMonth, setExpandedMonth, onAmountUpdate, onMarkPaid }) {
+function HistorySections({ historyMonths, expandedMonth, setExpandedMonth, billActions }) {
   const months = sortMonthsDescending(Object.keys(historyMonths || {}));
   if (!months.length) return <EmptyState title="No previous bills" detail="Closed months will appear here." />;
   return (
@@ -231,19 +233,47 @@ function HistorySections({ historyMonths, expandedMonth, setExpandedMonth, onAmo
       {months.map((month) => {
         const expanded = expandedMonth === month;
         const { total } = billTotals(historyMonths[month]);
+        const unpaid = historyMonths[month].filter((bill) => bill.status !== 'Paid').length;
         return (
           <MonthSection
             key={month}
             title={month}
-            meta={`Paid ${money(total)}`}
+            meta={unpaid ? `${unpaid} unpaid · ${money(total)}` : `Paid ${money(total)}`}
             expanded={expanded}
             onToggle={() => setExpandedMonth(expanded ? null : month)}
           >
-            <BillList bills={historyMonths[month]} onAmountUpdate={onAmountUpdate} onMarkPaid={onMarkPaid} isHistory showTotal />
+            <BillList bills={historyMonths[month]} {...billActions} isHistory showTotal />
           </MonthSection>
         );
       })}
     </div>
+  );
+}
+
+// Closing cannot be undone, so say exactly which bills it will change.
+function UnpaidBeforeClosing({ month, bills }) {
+  const unpaid = bills.filter((bill) => bill.status !== 'Paid');
+  if (!unpaid.length) return null;
+  const missing = unpaid.some((bill) => toCentavos(bill.amount) === 0);
+  return (
+    <section className="closing-check" aria-label="Bills not paid yet">
+      <strong>{unpaid.length === 1 ? '1 bill is' : `${unpaid.length} bills are`} not marked paid</strong>
+      <ul>
+        {unpaid.map((bill) => {
+          const date = parseDueDate(bill.due_date, bill.month);
+          return (
+            <li key={bill.id}>
+              <span>{bill.biller}{date && <small>Due {date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small>}</span>
+              <strong className={toCentavos(bill.amount) === 0 ? 'danger' : undefined}>{toCentavos(bill.amount) === 0 ? 'No amount' : money(bill.amount)}</strong>
+            </li>
+          );
+        })}
+      </ul>
+      <p>
+        Closing {month} marks {unpaid.length === 1 ? 'it' : 'them'} paid and stops the Telegram alerts.
+        {missing && ' Bills with no amount are saved as ₱0.00, and amounts can’t change after closing.'}
+      </p>
+    </section>
   );
 }
 
@@ -267,15 +297,13 @@ export default function IosDashboard(props) {
     trackRef,
     dashboardData,
     settings,
-    actionItemsDue,
-    firstDueBillId,
-    urgencyMap,
+    hasData,
     scrollToBillId,
     setScrollToBillId,
     currentMonthExpanded,
     setCurrentMonthExpanded,
-    earlyRolloverExpanded,
-    setEarlyRolloverExpanded,
+    expandedEarlierMonth,
+    setExpandedEarlierMonth,
     expandedPreviousMonth,
     setExpandedPreviousMonth,
     editingField,
@@ -283,6 +311,8 @@ export default function IosDashboard(props) {
     saveSettingsField,
     settingsStatus,
     dataStatus,
+    refusedMessage,
+    dismissRefused,
     setIsAddMenuOpen,
     isAddMenuOpen,
     setIsAddBillerOpen,
@@ -305,12 +335,16 @@ export default function IosDashboard(props) {
     rolloverTarget,
     rolloverCash,
     rolloverSummary,
+    rolloverBills,
     closingMonth,
     rolloverError,
     isLastWeekOfMonth,
     getDaysUntilLastWeek,
     handleAmountUpdate,
     handleMarkAsPaid,
+    handleUndoBill,
+    handleDeleteBills,
+    handleDeleteWithdrawal,
     handleIgnoreRenew,
     handleCancelSub,
     handleLogout,
@@ -319,11 +353,12 @@ export default function IosDashboard(props) {
     loading,
     netPosition,
     totalOutflows,
-    remainingThisMonth,
     progressPercent,
-    unpaidActiveCount,
     remainingMondays,
   } = props;
+  const { dueBills, dueSubscriptions, unpaidBills, unpaidAmount, urgencyMap } = dashboardData;
+  const actionItemsDue = dueBills.length + dueSubscriptions.length;
+  const firstDueBillId = dueBills[0]?.id ?? null;
 
   const projectedCash = useMemo(
     () => calculateProjectedCash(netPosition, remainingMondays, settings.weeklyBudget),
@@ -336,49 +371,7 @@ export default function IosDashboard(props) {
   );
   const attentionCount = actionItemsDue + dueReminders.length;
 
-  const { urgentBills, dueSubscriptions, unpaidCurrentBills } = useMemo(() => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-
-    const _dueBills = dashboardData.currentBills.filter((bill) => {
-      if (bill.status === 'Paid') return false;
-      const dueDate = parseDueDateLogic(bill.due_date, dashboardData.appActiveMonth);
-      if (!dueDate) return false;
-      const target = new Date(dueDate);
-      target.setHours(0, 0, 0, 0);
-      const diffDays = Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      return diffDays <= 7;
-    });
-
-    const _dueRolloverBills = (dashboardData.earlyRolloverBills || []).filter((bill) => {
-      if (bill.status === 'Paid') return false;
-      const dueDate = parseDueDateLogic(bill.due_date, dashboardData.earlyRolloverMonth);
-      if (!dueDate) return false;
-      const target = new Date(dueDate);
-      target.setHours(0, 0, 0, 0);
-      const diffDays = Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      return diffDays <= 7;
-    });
-
-    const _urgentBills = [..._dueRolloverBills, ..._dueBills];
-
-    const _dueSubscriptions = (dashboardData.subscriptions || []).filter((sub) => {
-      if (sub.status !== 'Active' || !sub.renewal_date) return false;
-      const renewal = new Date(sub.renewal_date);
-      renewal.setHours(0, 0, 0, 0);
-      const diffDays = Math.ceil((renewal.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      return diffDays <= 5;
-    });
-
-    const _unpaidCurrentBills = dashboardData.currentBills.filter((bill) => bill.status !== 'Paid');
-
-    return {
-      urgentBills: _urgentBills,
-      dueSubscriptions: _dueSubscriptions,
-      unpaidCurrentBills: _unpaidCurrentBills,
-    };
-  }, [dashboardData]);
-  const attentionMessage = getAttentionMessage(urgentBills, dueSubscriptions, dueReminders);
+  const attentionMessage = getAttentionMessage(dueBills, dueSubscriptions, dueReminders);
 
   useEffect(() => {
     if (activeTab !== 'due') {
@@ -412,11 +405,32 @@ export default function IosDashboard(props) {
     }
   }, [activeTab, setScrollToBillId, startEditingField]);
 
-  const isMonthListExpanded = currentMonthExpanded || earlyRolloverExpanded;
+  const isMonthListExpanded = currentMonthExpanded || Boolean(expandedEarlierMonth);
+  const { earlyRolloverMonth, earlyRolloverBills } = dashboardData;
+  const earlierSections = earlyRolloverMonth
+    ? [...dashboardData.earlierMonths, { month: earlyRolloverMonth, bills: earlyRolloverBills }]
+    : dashboardData.earlierMonths;
+  const countUnpaid = (bills) => bills.filter((bill) => bill.status !== 'Paid').length;
 
-  const billListProps = {
+  const billActions = {
     onAmountUpdate: handleAmountUpdate,
     onMarkPaid: handleMarkAsPaid,
+    onUndo: handleUndoBill,
+    onDelete: handleDeleteBills,
+    closedMonths: dashboardData.closedMonths,
+    deletableIds: dashboardData.deletableIds,
+  };
+  const billyProps = {
+    active: activeTab === 'active',
+    status: billyStatus({
+      hasData,
+      hasBills: dashboardData.allBills.length > 0,
+      unpaidCount: unpaidBills.length,
+      dueSoonCount: dueBills.length,
+    }),
+  };
+  const billListProps = {
+    ...billActions,
     urgencyMap,
     scrollToBillId,
     onScrollComplete: () => setScrollToBillId(null),
@@ -454,7 +468,14 @@ export default function IosDashboard(props) {
 
   return (
     <div className={`app-shell${billyMoves ? '' : ' is-billy-still'}`}>
-      {dataStatus && <p className="sync-status" role="status">{dataStatus}</p>}
+      {(dataStatus || refusedMessage) && (
+        <div className="sync-status" role="status">
+          {refusedMessage && (
+            <p className="is-refused">{refusedMessage} <button type="button" onClick={dismissRefused}>OK</button></p>
+          )}
+          {dataStatus && <p>{dataStatus}</p>}
+        </div>
+      )}
       <div className="swipe-viewport" ref={viewportRef}>
         <div className="swipe-track" ref={trackRef}>
           <section className="app-page" aria-hidden={activeTab !== 'active'} inert={activeTab !== 'active'}>
@@ -483,8 +504,7 @@ export default function IosDashboard(props) {
               {isMonthListExpanded && homeTab === 'current' && (
                 <BillyGreeting
                   compact
-                  active={activeTab === 'active'}
-                  unpaidCount={unpaidActiveCount}
+                  {...billyProps}
                   onOpenBills={viewBills}
                 />
               )}
@@ -493,7 +513,7 @@ export default function IosDashboard(props) {
                 <MetricCard label="Available cash" value={money(netPosition)} tone="positive" foot="Current balance" onClick={() => setDetailSheet('available')} />
                 <MetricCard label="Month outflows" value={money(totalOutflows)} tone="negative" foot="Bills + withdrawals" onClick={() => setDetailSheet('outflows')} />
                 <MetricCard label="Projected cash" value={money(projectedCash)} tone="warning" foot={`${money(settings.weeklyBudget)} every Monday`} onClick={() => setDetailSheet('projected')} />
-                <MetricCard label="Unpaid bills" value={String(unpaidActiveCount)} foot={`${money(remainingThisMonth)} remaining`} progress={progressPercent} onClick={() => setDetailSheet('unpaid')} />
+                <MetricCard label="Unpaid bills" value={String(unpaidBills.length)} foot={`${money(unpaidAmount)} remaining`} progress={progressPercent} onClick={() => setDetailSheet('unpaid')} />
               </div>
 
               <SegmentedControl items={HOME_SEGMENTS} label="Home content" value={homeTab} onChange={setHomeTab} />
@@ -502,19 +522,20 @@ export default function IosDashboard(props) {
                 <div className="empty-state"><div className="loading-spinner" aria-label="Loading" /></div>
               ) : homeTab === 'current' ? (
                 <div className="content-stack">
-                  {dashboardData.earlyRolloverMonth && (
+                  {earlierSections.map(({ month, bills }) => (
                     <MonthSection
-                      title={dashboardData.earlyRolloverMonth}
-                      meta={`${dashboardData.earlyRolloverBills.filter((bill) => bill.status !== 'Paid').length} unpaid`}
-                      expanded={earlyRolloverExpanded}
-                      onToggle={() => setEarlyRolloverExpanded(!earlyRolloverExpanded)}
+                      key={month}
+                      title={month}
+                      meta={`${countUnpaid(bills)} unpaid`}
+                      expanded={expandedEarlierMonth === month}
+                      onToggle={() => setExpandedEarlierMonth(expandedEarlierMonth === month ? null : month)}
                     >
-                      <BillList bills={dashboardData.earlyRolloverBills} {...billListProps} showTotal />
+                      <BillList bills={bills} {...billListProps} showTotal />
                     </MonthSection>
-                  )}
+                  ))}
                   <MonthSection
                     title={dashboardData.appActiveMonth}
-                    meta={`${unpaidActiveCount} unpaid`}
+                    meta={`${countUnpaid(dashboardData.currentBills)} unpaid`}
                     expanded={currentMonthExpanded}
                     onToggle={() => setCurrentMonthExpanded(!currentMonthExpanded)}
                   >
@@ -522,8 +543,7 @@ export default function IosDashboard(props) {
                   </MonthSection>
                   {!isMonthListExpanded && (
                     <BillyGreeting
-                      active={activeTab === 'active'}
-                      unpaidCount={unpaidActiveCount}
+                      {...billyProps}
                       onOpenBills={viewBills}
                     />
                   )}
@@ -531,7 +551,7 @@ export default function IosDashboard(props) {
               ) : homeTab === 'upcoming' ? (
                 dashboardData.upcomingMonth ? (
                   <MonthSection title={dashboardData.upcomingMonth} meta="Upcoming" expanded onToggle={() => {}}>
-                    <BillList bills={dashboardData.upcomingBills} onAmountUpdate={handleAmountUpdate} onMarkPaid={handleMarkAsPaid} showTotal />
+                    <BillList bills={dashboardData.upcomingBills} {...billActions} urgencyMap={urgencyMap} showTotal />
                   </MonthSection>
                 ) : (
                   <EmptyState title="Nothing scheduled yet" detail="Next month's bills are generated automatically on the 15th." />
@@ -596,32 +616,32 @@ export default function IosDashboard(props) {
                       data-no-swipe
                     >
                       <span className="bills-highlight-pill">
-                        <span className="bills-highlight-count">{unpaidActiveCount} unpaid</span>
+                        <span className="bills-highlight-count">{unpaidBills.length} unpaid</span>
                         <span className="bills-highlight-dot">·</span>
-                        <span className="bills-highlight-amount">{money(remainingThisMonth)} remaining</span>
+                        <span className="bills-highlight-amount">{money(unpaidAmount)} remaining</span>
                         <ChevronDown className={`bills-highlight-chevron${billsOverviewExpanded ? ' is-expanded' : ''}`} size={18} aria-hidden="true" />
                       </span>
                     </button>
 
                     {billsOverviewExpanded && (
-                      <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label={`${dashboardData.appActiveMonth} unpaid bills`}>
+                      <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label="Unpaid bills">
                         <div className="bills-expanded-heading">
-                          <strong>{dashboardData.appActiveMonth}</strong>
-                          <span>{unpaidCurrentBills.length} unpaid</span>
+                          <strong>{unpaidBills.some((bill) => bill.month !== dashboardData.appActiveMonth) ? 'All unpaid bills' : dashboardData.appActiveMonth}</strong>
+                          <span>{unpaidBills.length} unpaid</span>
                         </div>
-                        <BillList bills={unpaidCurrentBills} {...billListProps} />
+                        <BillList bills={unpaidBills} {...billListProps} showDates />
                       </section>
                     )}
                   </div>
 
-                  {urgentBills.length > 0 && (
+                  {dueBills.length > 0 && (
                     <section className="section-gap">
                       <div className="section-heading">
                         <h2>Bills due soon</h2>
-                        <span className="accordion-meta">Within 7 days</span>
+                        <span className="accordion-meta">Overdue or within 7 days</span>
                       </div>
                       <div className="surface">
-                        <BillList bills={urgentBills} {...billListProps} />
+                        <BillList bills={dueBills} {...billListProps} showDates />
                       </div>
                     </section>
                   )}
@@ -642,7 +662,7 @@ export default function IosDashboard(props) {
                     </section>
                   )}
 
-                  {urgentBills.length === 0 && dueSubscriptions.length === 0 && (
+                  {dueBills.length === 0 && dueSubscriptions.length === 0 && (
                     <section className="section-gap">
                       <EmptyState
                         title="All caught up"
@@ -658,17 +678,14 @@ export default function IosDashboard(props) {
           <section className="app-page" aria-hidden={activeTab !== 'cashLog'} inert={activeTab !== 'cashLog'}>
             <div className="page-inner">
               <PageHeader title="Activity" mascot="coin" mascotActive={activeTab === 'cashLog'} eyebrow="Cash flow and completed months" action={() => setIsWithdrawOpen(true)} actionLabel="Log a cash withdrawal" />
-              <Suspense fallback={<div className="surface empty-state"><div className="loading-spinner" aria-label="Loading activity" /></div>}>
-                <CashLog withdrawals={dashboardData.recentWithdrawals} />
-              </Suspense>
+              <CashLog withdrawals={dashboardData.recentWithdrawals} closedMonths={dashboardData.closedMonths} onDelete={handleDeleteWithdrawal} />
               <section className="section-gap">
                 <div className="section-heading"><h2>Previous bills</h2></div>
                 <HistorySections
                   historyMonths={dashboardData.historyMonths}
                   expandedMonth={expandedPreviousMonth}
                   setExpandedMonth={setExpandedPreviousMonth}
-                  onAmountUpdate={handleAmountUpdate}
-                  onMarkPaid={handleMarkAsPaid}
+                  billActions={billActions}
                 />
               </section>
             </div>
@@ -750,8 +767,9 @@ export default function IosDashboard(props) {
           summary: dashboardData.summary,
           netPosition,
           totalOutflows,
-          remainingThisMonth,
-          unpaidCount: unpaidActiveCount,
+          unpaidAmount,
+          openMonthOutflows: dashboardData.openMonthOutflows,
+          unpaidCount: unpaidBills.length,
           actionItemsDue,
           remainingMondays,
         }}
@@ -793,12 +811,20 @@ export default function IosDashboard(props) {
         <AddBillerModal
           billingMonth={dashboardData.appActiveMonth || getCurrentMonthStr()}
           onClose={() => setIsAddBillerOpen(false)}
-          onBillerAdded={() => fetchDashboardData(true)}
+          onBillerAdded={fetchDashboardData}
         />
       )}
-      {isRemoveBillerOpen && <RemoveBillerModal onClose={() => setIsRemoveBillerOpen(false)} onBillerRemoved={() => fetchDashboardData(true)} />}
-      {isWithdrawOpen && <WithdrawModal onClose={() => setIsWithdrawOpen(false)} onWithdraw={() => fetchDashboardData(true)} />}
-      {isAddSubOpen && <AddSubModal onClose={() => setIsAddSubOpen(false)} onSubAdded={() => fetchDashboardData(true)} />}
+      {isRemoveBillerOpen && (
+        <RemoveBillerModal
+          bills={dashboardData.allBills}
+          closedMonths={dashboardData.closedMonths}
+          onClose={() => setIsRemoveBillerOpen(false)}
+          onDeleteBills={handleDeleteBills}
+          onBillerRemoved={fetchDashboardData}
+        />
+      )}
+      {isWithdrawOpen && <WithdrawModal onClose={() => setIsWithdrawOpen(false)} onWithdraw={fetchDashboardData} />}
+      {isAddSubOpen && <AddSubModal onClose={() => setIsAddSubOpen(false)} onSubAdded={fetchDashboardData} />}
 
       {editingReminder && (
         <ReminderSheet
@@ -843,10 +869,11 @@ export default function IosDashboard(props) {
                       <div className="detail-row" key={label}><span>{label}</span><strong>{value}</strong></div>
                     ))}
                   </div>
-                  <p className="settings-status">Closing marks the remaining bills paid and resets monthly income.</p>
+                  <UnpaidBeforeClosing month={rolloverTarget} bills={rolloverBills} />
+                  <p className="settings-status">Closing also resets monthly income to zero. It can’t be undone.</p>
                   {rolloverError && <p className="settings-editor-error" role="alert">{rolloverError}</p>}
                   <button className="primary-button" type="button" disabled={closingMonth || loading} onClick={executeCloseMonth}>
-                    {closingMonth ? 'Closing…' : 'Close & rollover'}
+                    {closingMonth ? 'Closing…' : countUnpaid(rolloverBills) ? 'Mark all paid and close' : 'Close & rollover'}
                   </button>
                 </>
               ) : (

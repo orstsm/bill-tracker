@@ -9,10 +9,6 @@ const GREETING = "Hi, I'm Billy!";
 const FIRST_WORD_SECONDS = 0.6;
 const PAUSE_BETWEEN_TALKS_MS = 5000;
 
-const statusFor = (count) => count > 0
-  ? `You have ${count} unpaid bill${count === 1 ? '' : 's'} still on the list.`
-  : 'Good job on keeping up with your bills!';
-
 const wordDelay = (seconds) => ({ animationDelay: `${(FIRST_WORD_SECONDS + seconds).toFixed(2)}s` });
 
 function Words({ text, startTimes }) {
@@ -22,11 +18,10 @@ function Words({ text, startTimes }) {
 }
 
 // While Home is open, Billy says his line, leaves it up to read, and says it again.
-export default function BillyGreeting({ active, compact = false, unpaidCount, onOpenBills }) {
+export default function BillyGreeting({ active, compact = false, status, onOpenBills }) {
   const shown = usePageShown(active);
   const [speaking, setSpeaking] = useState(true);
   const [arriving, setArriving] = useState(true); // The bubble pops up only the first time.
-  const status = statusFor(unpaidCount);
   const greetingWords = GREETING.split(' ').length;
   const speech = useMemo(() => {
     const plan = planSpeech(`${GREETING} ${status}`);

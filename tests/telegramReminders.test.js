@@ -79,6 +79,16 @@ test('existing overdue, seven-day bill and five-day subscription windows are pre
   assert.deepEqual(result.dueSubs.map(s => s.id), ['five']);
 });
 
+test('renewals and single days read naturally', () => {
+  const renews = (day) => build([], [sub('s', { renewal_date: new Date(2026, 9, day).toISOString() })]).message.match(/↳ (Renew.*) \(Monthly\)/)[1];
+  assert.deepEqual([4, 6, 7, 8, 10].map(renews), [
+    'Renewal date passed 3 days ago', 'Renewal date passed 1 day ago', 'Renews today', 'Renews in 1 day', 'Renews in 3 days',
+  ]);
+  assert.match(build([bill('b', { due_date: '8' })]).message, /Due in 1 day\n/);
+  assert.match(build([bill('b', { due_date: '6' })]).message, /OVERDUE by 1 day</);
+  assert.match(build([bill('b', { month: 'September 2026', due_date: 'End of month' })]).message, /OVERDUE by 7 days/);
+});
+
 test('scheduled handler reads fresh owner data on every run and skips delivery after payment', async () => {
   const keys = {
     CRON_SECRET: 'test-secret', VITE_SUPABASE_URL: 'https://reminder-test.supabase.co',

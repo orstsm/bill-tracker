@@ -4,8 +4,10 @@ import { parseBillingMonth } from '../src/lib/billingMonth.js';
 import { createBillWriter } from '../src/lib/billWrites.js';
 import { billTotals, isCreditCardChannel, summarizeMonth } from '../src/lib/money.js';
 import { ensureUpcomingBills } from '../src/lib/recurringBills.js';
-import { getRemainingMondays, parseDueDateLogic } from '../src/lib/utils.js';
-import { oldestOpenMonth } from '../src/lib/withdrawals.js';
+import { parseDueDate } from '../src/lib/dueDates.js';
+import { getRemainingMondays } from '../src/lib/utils.js';
+import { describeRefused, readRefused } from '../src/lib/refusedChanges.js';
+import { createWithdrawalQueue, deleteCashWithdrawal, oldestOpenMonth } from '../src/lib/withdrawals.js';
 
 const ymd = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()];
 
@@ -17,9 +19,9 @@ test('billing months work without the date parsing that Safari lacks', (t) => {
     constructor(...args) { super(...(typeof args[0] === 'string' && /^[a-z]+ \d{4}$/i.test(args[0]) ? [NaN] : args)); }
   };
   assert.ok(Number.isNaN(new Date('January 2027').getTime()));
-  assert.deepEqual(ymd(parseDueDateLogic('12 - Current', 'January 2027')), [2027, 1, 12]);
-  assert.deepEqual(ymd(parseDueDateLogic('5 - Next', 'December 2026')), [2027, 1, 5]);
-  assert.deepEqual(ymd(parseDueDateLogic('31 - Current', 'February 2027')), [2027, 2, 28]);
+  assert.deepEqual(ymd(parseDueDate('12 - Current', 'January 2027')), [2027, 1, 12]);
+  assert.deepEqual(ymd(parseDueDate('5 - Next', 'December 2026')), [2027, 1, 5]);
+  assert.deepEqual(ymd(parseDueDate('31 - Current', 'February 2027')), [2027, 2, 28]);
   assert.equal(getRemainingMondays('January 2027', new RealDate(2026, 11, 29)), 4);
   for (const label of [null, '', 'garbage', 'Smarch 2027', 'January']) assert.equal(parseBillingMonth(label), null);
 });
@@ -103,22 +105,23 @@ test('old history is never offered for closing', () => {
 
 function writerFor(bill) {
   const store = new Map();
-  const server = { online: true, status: 200, writes: [] };
+  const server = { online: true, status: 200, code: '22003', refuses: () => true, writes: [] };
   const client = {
     from: () => {
       let payload;
       let mustNotBeFinal;
+      let mustBePaid;
       const query = {
         update(value) { payload = value; return query; },
         eq: () => query,
-        or(filter) { mustNotBeFinal = filter.includes('is_final'); return query; },
+        or(filter) { mustNotBeFinal = filter.includes('is_final'); mustBePaid = filter === 'status.eq.Paid'; return query; },
         select: () => query,
         maybeSingle: () => query,
         async abortSignal() {
           await new Promise((resolve) => { setTimeout(resolve, server.writes.length ? 0 : 5); });
           server.writes.push(payload);
-          if (server.status !== 200) return { data: null, error: { code: 'x' }, status: server.status };
-          if (bill.status === 'Paid' || (mustNotBeFinal && bill.is_final)) return { data: null, error: null, status: 200 };
+          if (server.status !== 200 && server.refuses(payload)) return { data: null, error: { code: server.code }, status: server.status };
+          if ((bill.status === 'Paid') !== mustBePaid || (mustNotBeFinal && bill.is_final)) return { data: null, error: null, status: 200 };
           Object.assign(bill, payload);
           return { data: { id: bill.id }, error: null, status: 200 };
         },
@@ -192,4 +195,77 @@ test('other bills stay queued, and a refused edit is reported instead of queued'
   server.status = 403;
   assert.equal(await writer.save('b', { amount: 8 }), 'rejected');
   assert.equal(writer.pending().length, 1);
+});
+
+test('a change the database refuses steps aside, so the ones behind it still sync', async () => {
+  const bill = { id: 'b', amount: 0, status: 'Unpaid' };
+  const { server, storage, writer } = writerFor(bill);
+  server.online = false;
+  await writer.save('b', { amount: 99999999999 });
+  await writer.save('b', { amount: 50 });
+  Object.assign(server, { online: true, status: 400, refuses: ({ amount }) => amount > 1e9 });
+  await writer.flush();
+  assert.equal(bill.amount, 50);
+  assert.deepEqual(writer.pending(), []);
+  assert.deepEqual(readRefused(storage, 'u').map(({ payload }) => payload), [{ amount: 99999999999 }]);
+  assert.equal(
+    describeRefused([...readRefused(storage, 'u'), { amount: 20, reason: 'Food' }], [{ id: 'b', biller: 'BPI' }], (amount) => `P${amount}`),
+    'Could not save: BPI P99999999999, P20 withdrawal (Food). Please enter them again.',
+  );
+});
+
+test('a problem that can pass keeps every change in the queue', async () => {
+  const problems = [[503, 'x'], [429, 'x'], [401, 'PGRST301'], [404, 'PGRST205'], [403, undefined], [0, '']];
+  for (const [status, code] of problems) {
+    const { server, storage, writer } = writerFor({ id: 'b', amount: 0, status: 'Unpaid' });
+    server.online = false;
+    await writer.save('b', { amount: 1 });
+    Object.assign(server, { online: true, status, code });
+    await writer.flush();
+    assert.deepEqual([writer.pending().length, readRefused(storage, 'u')], [1, []], `${status} ${code}`);
+  }
+});
+
+test('paid and final can be taken back, but not while that bill waits to sync', async () => {
+  const bill = { id: 'b', amount: 10, status: 'Paid', paid_date: 'x', is_final: true, final_date: 'x' };
+  const { server, writer } = writerFor(bill);
+  assert.equal(await writer.undo('b', 'paid'), 'saved');
+  assert.equal(await writer.undo('b', 'paid'), 'changed', 'already unpaid');
+  assert.equal(await writer.undo('b', 'final'), 'saved');
+  assert.deepEqual(bill, { id: 'b', amount: 10, status: 'Unpaid', paid_date: null, is_final: false, final_date: null });
+  server.online = false;
+  assert.equal(await writer.undo('b', 'final'), 'offline');
+  await writer.save('b', { amount: 20 });
+  server.online = true;
+  assert.equal(await writer.undo('b', 'final'), 'offline');
+});
+
+test('withdrawals sync past a refused one, and only open months can lose one', async () => {
+  const { storage } = writerFor({});
+  const saved = [];
+  const queue = createWithdrawalQueue({
+    userId: 'u', storage, isOnline: () => true,
+    client: { rpc: (_, { p_id, p_amount }) => ({
+      async abortSignal() {
+        if (p_amount > 1e9) return { error: { code: '22003' }, status: 400 };
+        saved.push(p_id);
+        return { error: null, status: 200 };
+      },
+    }) },
+  });
+  for (const [id, amount] of [['too-big', 1e12], ['ok', 5], ['removed', 6]]) queue.add({ id, amount, month: 'May 2026', reason: 'Food', date: 'x' });
+  assert.deepEqual([queue.remove('removed'), queue.remove('removed')], [true, false]);
+  await queue.flush();
+  assert.deepEqual([saved, queue.pending(), readRefused(storage, 'u').map(({ id }) => id)], [['ok'], [], ['too-big']]);
+
+  const deleteFrom = async (markers) => {
+    let deleted = false;
+    const query = {
+      select: () => query, eq: () => query, delete() { deleted = true; return query; },
+      abortSignal: async () => (deleted ? { error: null } : { data: markers, error: null }),
+    };
+    return [await deleteCashWithdrawal({ from: () => query }, 'u', { id: 'w', month: 'May 2026' }), deleted];
+  };
+  assert.deepEqual(await deleteFrom([]), ['deleted', true]);
+  assert.deepEqual(await deleteFrom([{ id: 'closed' }]), ['closed', false]);
 });

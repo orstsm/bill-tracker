@@ -8,13 +8,16 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
+        globPatterns: ['**/*.{js,css,html,svg,webp}'],
+        // Logos are kept once a list has shown them. Downloading all of them up
+        // front made every install and update several times bigger.
+        globIgnores: ['logos/**'],
         cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: /\/logos\/(billers|subscriptions)\/.*\.webp$/,
+            urlPattern: /\/logos\/.*\.(png|webp)$/,
             handler: 'CacheFirst',
             options: {
               cacheName: 'service-logos-v2',
@@ -26,7 +29,7 @@ export default defineConfig({
           },
         ],
       },
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeManifestIcons: false,
       manifest: {
         id: '/',
         name: 'Monthly Bill Tracker',

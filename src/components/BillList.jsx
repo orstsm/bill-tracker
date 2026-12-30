@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import BillerLogo from './BillerLogo';
+import ConfirmButton from './ConfirmButton';
+import { useIsWide } from '../hooks/useMediaQuery';
+import { parseDueDate } from '../lib/dueDates';
 import { billTotals, formatMoney, parseMoneyInput, toCentavos } from '../lib/money';
 
 const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) => {
@@ -69,6 +72,53 @@ const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) 
   );
 };
 
+const shortDate = (value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+// "28 - Current" is only clear inside its own month, so mixed lists show the date.
+function dueText(bill, showDates) {
+  const date = showDates && parseDueDate(bill.due_date, bill.month);
+  return date ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : bill.due_date || '—';
+}
+
+function BillActions({ bill, amountLocked, canDelete, onMarkPaid, onUndo, onDelete }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (task) => {
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (bill.status === 'Paid') {
+    return (
+      <button className="action-button secondary" type="button" disabled={busy} onClick={() => run(() => onUndo(bill.id, 'paid'))} data-no-swipe>
+        Mark as unpaid
+      </button>
+    );
+  }
+  return (
+    <>
+      <button className="primary-button" type="button" disabled={busy} onClick={() => run(() => onMarkPaid(bill.id))} data-no-swipe>
+        Mark as Paid
+      </button>
+      {bill.is_final && !amountLocked && (
+        <button className="action-button secondary" type="button" disabled={busy} onClick={() => run(() => onUndo(bill.id, 'final'))} data-no-swipe>
+          Change final amount
+        </button>
+      )}
+      {canDelete && (
+        <ConfirmButton disabled={busy} confirmLabel="Tap again to delete" onConfirm={() => run(() => onDelete([bill.id]))}>
+          Delete this bill
+        </ConfirmButton>
+      )}
+    </>
+  );
+}
+
+const NO_CONFIRMATION = { show: false, billId: null, amount: 0 };
+
 function BillTotal({ bills }) {
   const { total, count, missingCount, creditCardCount } = billTotals(bills);
   const details = [
@@ -87,8 +137,12 @@ function BillTotal({ bills }) {
   );
 }
 
-export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory = false, showTotal = false, urgencyMap = {}, scrollToBillId = null, onScrollComplete }) {
-  const [confirmModal, setConfirmModal] = useState({ show: false, billId: null, amount: 0 });
+export default function BillList({
+  bills, onAmountUpdate, onMarkPaid, onUndo, onDelete, closedMonths, deletableIds,
+  isHistory = false, showTotal = false, showDates = false, urgencyMap = {}, scrollToBillId = null, onScrollComplete,
+}) {
+  const isWide = useIsWide();
+  const [confirmModal, setConfirmModal] = useState(NO_CONFIRMATION);
   const [savingId, setSavingId] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const rowRefs = useRef({});
@@ -126,8 +180,21 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
       await onAmountUpdate(confirmModal.billId, confirmModal.amount, isFinal);
       setSavingId(null);
     }
-    setConfirmModal({ show: false, billId: null, amount: 0 });
+    setConfirmModal(NO_CONFIRMATION);
   };
+
+  // Savings already include a closed month, so its amounts stay as they were.
+  const isAmountLocked = (bill) => isHistory || Boolean(closedMonths?.has(bill.month));
+  const actionsFor = (bill) => (
+    <BillActions
+      bill={bill}
+      amountLocked={isAmountLocked(bill)}
+      canDelete={Boolean(deletableIds?.has(bill.id))}
+      onMarkPaid={onMarkPaid}
+      onUndo={onUndo}
+      onDelete={onDelete}
+    />
+  );
 
   const toggleExpand = (id) => {
     setExpandedId(expandedId === id ? null : id);
@@ -141,8 +208,8 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
 
   return (
     <div style={{ position: 'relative' }}>
-      {/* ==================== DESKTOP TABLE ==================== */}
-      <div className="desktop-only" style={{ overflowX: 'auto' }}>
+      {isWide ? (
+      <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '800px' }}>
           <thead>
             <tr style={{ color: 'var(--text-muted)', fontSize: '12px', fontWeight: 'bold' }}>
@@ -161,7 +228,7 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
               const isPaid = bill.status === 'Paid';
               const isFinal = bill.is_final;
               const amountColor = getAmountColor(isPaid, isFinal);
-              const readOnly = isPaid || isFinal || isHistory;
+              const readOnly = isPaid || isFinal || isAmountLocked(bill);
               const isSaving = savingId === bill.id;
               const urgency = urgencyMap[bill.id];
               let rowClass = '';
@@ -183,7 +250,7 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
                     </div>
                   </td>
                   <td style={{ padding: '16px', color: 'var(--text-muted)' }}>{bill.statement_date || '—'}</td>
-                  <td style={{ padding: '16px', color: 'var(--text-muted)' }}>{bill.due_date || '—'}</td>
+                  <td style={{ padding: '16px', color: 'var(--text-muted)' }}>{dueText(bill, showDates)}</td>
                   <td style={{ padding: '16px', fontStyle: 'italic', color: 'var(--accent)', fontSize: '13px' }}>{bill.channel || '—'}</td>
                   <td style={{ padding: '16px' }}>
                     <div className="tooltip-container" style={{ position: 'relative', width: 'max-content', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -205,16 +272,10 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
                   </td>
                   <td style={{ padding: '16px', fontWeight: 'bold', color: isPaid ? 'var(--success)' : 'var(--warning)' }}>{bill.status}</td>
                   <td style={{ padding: '16px', color: 'var(--text-muted)' }}>
-                    {isPaid && bill.paid_date ? new Date(bill.paid_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}
+                    {isPaid && bill.paid_date ? shortDate(bill.paid_date) : '—'}
                   </td>
                   <td style={{ padding: '16px' }}>
-                    {!isPaid ? (
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button onClick={(e) => { e.stopPropagation(); if (onMarkPaid) onMarkPaid(bill.id); }} style={{ background: 'var(--success)', color: '#fff', border: 'none', padding: '6px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer' }}>Paid</button>
-                      </div>
-                    ) : (
-                      <span style={{ color: 'var(--text-muted)' }}>—</span>
-                    )}
+                    <div className="bill-table-actions">{actionsFor(bill)}</div>
                   </td>
                 </tr>
               );
@@ -223,14 +284,13 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
         </table>
       </div>
 
-      {/* ==================== MOBILE CARDS ==================== */}
-      <div className="mobile-only" style={{ padding: 0 }}>
+      ) : (
+      <div>
         {bills.map((bill) => {
           const isPaid = bill.status === 'Paid';
           const isFinal = bill.is_final;
           const amountColor = getAmountColor(isPaid, isFinal);
-          const readOnly = isPaid || isFinal || isHistory;
-          const displayAmount = Number(bill.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 });
+          const readOnly = isPaid || isFinal || isAmountLocked(bill);
           const isSaving = savingId === bill.id;
           const isExpanded = expandedId === bill.id;
           const urgency = urgencyMap[bill.id];
@@ -278,12 +338,12 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
                       {bill.biller}
                     </span>
                     <span style={{ fontWeight: '500', color: amountColor, fontSize: '16px', flexShrink: 0 }}>
-                      ₱{displayAmount}
+                      {formatMoney(bill.amount)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '3px' }}>
                     <span style={{ color: 'var(--text-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      Due {bill.due_date || '—'} · {bill.status === 'Paid' ? <span style={{ color: 'var(--success)' }}>Paid</span> : bill.status}
+                      Due {dueText(bill, showDates)} · {bill.status === 'Paid' ? <span style={{ color: 'var(--success)' }}>Paid</span> : bill.status}
                     </span>
                     {isExpanded ? <ChevronUp size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} /> : <ChevronDown size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
                   </div>
@@ -292,7 +352,7 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
 
               {/* Expanded Details */}
               {isExpanded && (
-                <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '0.5px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '0.5px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: '14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: 'bold', color: 'var(--text-muted)', fontSize: '12px' }}>Statement Date</span>
                     <span style={{ fontSize: '14px' }}>{bill.statement_date || '—'}</span>
@@ -322,14 +382,10 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: 'bold', color: 'var(--text-muted)', fontSize: '12px' }}>Paid Date</span>
                     <span style={{ fontSize: '14px' }}>
-                      {isPaid && bill.paid_date ? new Date(bill.paid_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}
+                      {isPaid && bill.paid_date ? shortDate(bill.paid_date) : '—'}
                     </span>
                   </div>
-                  {!isPaid && !isHistory && (
-                    <button className="primary-button" type="button" onClick={(e) => { e.stopPropagation(); if (onMarkPaid) onMarkPaid(bill.id); }} data-no-swipe>
-                      Mark as Paid
-                    </button>
-                  )}
+                  {actionsFor(bill)}
                   {isSaving && <span style={{ fontSize: '11px', color: 'var(--accent)', fontWeight: 'bold', textAlign: 'center' }}>Saving…</span>}
                 </div>
               )}
@@ -337,6 +393,7 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
           );
         })}
       </div>
+      )}
 
       {showTotal && <BillTotal bills={bills} />}
 
@@ -345,7 +402,13 @@ export default function BillList({ bills, onAmountUpdate, onMarkPaid, isHistory 
         <div className="sheet-backdrop">
           <div className="ios-sheet" role="dialog" aria-modal="true" aria-labelledby="confirm-amount-title">
             <div className="sheet-grabber" />
-            <h3 id="confirm-amount-title" style={{ marginTop: 0, marginBottom: '16px', fontSize: '20px', fontWeight: '650' }}>Save this amount?</h3>
+            <header className="sheet-header">
+              <h2 id="confirm-amount-title">Save this amount?</h2>
+              <button className="sheet-cancel" type="button" onClick={() => setConfirmModal(NO_CONFIRMATION)}>Cancel</button>
+            </header>
+            <p className="settings-status" style={{ marginBottom: 16 }}>
+              {bills.find((bill) => bill.id === confirmModal.billId)?.biller}: <strong>{formatMoney(confirmModal.amount)}</strong>
+            </p>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
               <button className="action-button secondary" style={{ flex: 1 }} type="button" onClick={() => handleConfirmFinal(false)}>Save Draft</button>
               <button className="primary-button" style={{ flex: 1 }} type="button" onClick={() => handleConfirmFinal(true)}>Mark Final</button>

@@ -55,6 +55,11 @@ export function isCreditCardChannel(channel) {
   return /CC(?![A-Z])/.test((channel || '').toUpperCase());
 }
 
+// "BPI Credit Card" is saved as "BPI CC", the spelling the rule above knows.
+export function normalizeChannel(channel) {
+  return channel.trim().replace(/credit\s*card/gi, 'CC');
+}
+
 // The total under a month's bills. Credit card bills are left out, as they are
 // in summarizeMonth, because they are not paid from cash.
 export function billTotals(bills) {
@@ -97,11 +102,14 @@ export function summarizeMonth(bills, withdrawals) {
   };
 }
 
-export function cashPosition(settings, summary) {
+// earlierOutflows: finished months that are not closed yet, so savings do not
+// include them.
+export function cashPosition(settings, summary, earlierOutflows = []) {
   const outflows = toCentavos(summary.billsThisMonth) + toCentavos(summary.totalWithdrawn);
+  const earlier = earlierOutflows.reduce((sum, { amount }) => sum + toCentavos(amount), 0);
   return {
     totalOutflows: outflows / 100,
-    netPosition: (toCentavos(settings.income) + toCentavos(settings.savings) - outflows) / 100,
+    netPosition: (toCentavos(settings.income) + toCentavos(settings.savings) - outflows - earlier) / 100,
     remainingThisMonth: (toCentavos(summary.billsThisMonth) - toCentavos(summary.paidThisMonth)) / 100,
   };
 }

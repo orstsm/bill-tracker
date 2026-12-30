@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import ConfirmButton from './ConfirmButton';
 import SubscriptionLogo from './SubscriptionLogo';
-
-const money = (value) => `₱${Number(value || 0).toLocaleString('en-PH', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})}`;
+import { useIsWide } from '../hooks/useMediaQuery';
+import { formatMoney as money } from '../lib/money';
 
 export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCancelSub }) {
+  const isWide = useIsWide();
   const [expandedId, setExpandedId] = useState(null);
   const [processingId, setProcessingId] = useState(null);
 
@@ -26,9 +25,9 @@ export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCance
     setProcessingId(null);
   };
 
-  return (
-    <div>
-      <div className="desktop-only" style={{ overflowX: 'auto' }}>
+  if (isWide) {
+    return (
+      <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 680, textAlign: 'left' }}>
           <thead>
             <tr style={{ color: 'var(--text-muted)', fontSize: 12 }}>
@@ -60,7 +59,7 @@ export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCance
                     {subscription.status === 'Active' && (
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button className="action-button secondary" type="button" disabled={processing} onClick={() => handleAction(onIgnoreRenew, subscription)}>Renew</button>
-                        <button className="action-button danger" type="button" disabled={processing} onClick={() => handleAction(onCancelSub, subscription)}>Cancel</button>
+                        <ConfirmButton disabled={processing} confirmLabel="Tap again to remove" onConfirm={() => handleAction(onCancelSub, subscription)}>Cancel</ConfirmButton>
                       </div>
                     )}
                   </td>
@@ -70,8 +69,11 @@ export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCance
           </tbody>
         </table>
       </div>
+    );
+  }
 
-      <div className="mobile-only">
+  return (
+      <div>
         {subscriptions.map((subscription) => {
           const soon = new Date(subscription.renewal_date).getTime() - Date.now() <= 5 * 24 * 60 * 60 * 1000;
           const expanded = expandedId === subscription.id;
@@ -107,7 +109,7 @@ export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCance
                   {subscription.status === 'Active' && (
                     <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
                       <button className="action-button secondary" style={{ flex: 1 }} type="button" disabled={processing} onClick={() => handleAction(onIgnoreRenew, subscription)}>Renew next cycle</button>
-                      <button className="action-button danger" style={{ flex: 1 }} type="button" disabled={processing} onClick={() => handleAction(onCancelSub, subscription)}>Cancel</button>
+                      <ConfirmButton style={{ flex: 1 }} disabled={processing} confirmLabel="Tap again to remove" onConfirm={() => handleAction(onCancelSub, subscription)}>Cancel</ConfirmButton>
                     </div>
                   )}
                   {processing && <p style={{ margin: '10px 0 0', color: 'var(--text-muted)', textAlign: 'center', fontSize: 12 }}>Updating…</p>}
@@ -117,6 +119,5 @@ export default function SubscriptionList({ subscriptions, onIgnoreRenew, onCance
           );
         })}
       </div>
-    </div>
   );
 }

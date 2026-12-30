@@ -1,6 +1,6 @@
 // Include the schedule and channel: two accounts with the same provider must
 // not be merged just because their names match.
-const normalize = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+export const normalizeText = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export const billIdentity = (bill) => JSON.stringify([
   bill.user_id,
@@ -9,7 +9,7 @@ export const billIdentity = (bill) => JSON.stringify([
   bill.statement_date,
   bill.due_date,
   bill.channel,
-].map(normalize));
+].map(normalizeText));
 
 const isUntouchedPlaceholder = (bill) => (
   Number(bill.amount) === 0
@@ -41,6 +41,13 @@ export function reconcileBillPlaceholders(bills, months) {
   return bills.filter((bill) => !hidden.has(bill.id));
 }
 
+// The unpaid bills a recurring biller has created, for when it is removed.
+export function unpaidBillsOf(template, bills) {
+  const matches = (bill) => ['biller', 'statement_date', 'due_date', 'channel']
+    .every((field) => normalizeText(bill[field]) === normalizeText(template[field]));
+  return bills.filter((bill) => bill.status !== 'Paid' && matches(bill));
+}
+
 async function generatedBillId(bill) {
   const bytes = new TextEncoder().encode(`bill-tracker:recurring:v1:${billIdentity(bill)}`);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -57,11 +64,11 @@ function withoutEditedMatches(missing, existingBills, templateIdentities) {
   const edited = new Map();
   for (const bill of existingBills) {
     if (templateIdentities.has(billIdentity(bill))) continue;
-    const biller = normalize(bill.biller);
+    const biller = normalizeText(bill.biller);
     edited.set(biller, (edited.get(biller) || 0) + 1);
   }
   return missing.filter((bill) => {
-    const biller = normalize(bill.biller);
+    const biller = normalizeText(bill.biller);
     const count = edited.get(biller) || 0;
     if (count) edited.set(biller, count - 1);
     return !count;

@@ -1,34 +1,16 @@
-// Logic: due dates like "12 - Current", "5 - Next"
-function parseDueDateLogic(str, billMonthStr) {
-  if (!str || String(str).toLowerCase().includes('any')) return null;
-
-  const match = String(str).match(/\d+/);
-  if (!match) return null;
-
-  const day = parseInt(match[0], 10);
-  let baseDate = new Date(billMonthStr);
-  if (isNaN(baseDate.getTime())) baseDate = new Date();
-
-  let month = baseDate.getMonth();
-  let year = baseDate.getFullYear();
-
-  const lowerStr = String(str).toLowerCase();
-  if (lowerStr.includes('next') || lowerStr.includes('following')) {
-    month++;
-    if (month > 11) { month = 0; year++; }
-  }
-
-  const maxDaysInMonth = new Date(year, month + 1, 0).getDate();
-  const clampedDay = day > maxDaysInMonth ? maxDaysInMonth : day;
-
-  return new Date(year, month, clampedDay);
-}
+import { BILL_NOTICE_DAYS, parseDueDate, SUBSCRIPTION_NOTICE_DAYS } from './dueDates.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function renewalText(days) {
+  if (days < 0) return `Renewal date passed ${-days} day${days === -1 ? '' : 's'} ago`;
+  if (days === 0) return 'Renews today';
+  return `Renews in ${days} day${days === 1 ? '' : 's'}`;
 }
 
 // Pure formatting/eligibility step; callers must supply freshly saved records.
@@ -50,14 +32,14 @@ export function buildTelegramReminder({ bills = [], subscriptions = [], now = ne
       const key = JSON.stringify([b.user_id, b.id]);
       if (seenBills.has(key)) continue;
       seenBills.add(key);
-      const dueDate = parseDueDateLogic(b.due_date, b.month || currentMonth);
+      const dueDate = parseDueDate(b.due_date, b.month || currentMonth);
       if (dueDate) {
         dueDate.setHours(0, 0, 0, 0);
 
         const diffMs = dueDate.getTime() - today.getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
-        if (diffDays <= 7) {
+        if (diffDays <= BILL_NOTICE_DAYS) {
           dueBills.push({ ...b, diffDays });
         }
       }
@@ -78,7 +60,7 @@ export function buildTelegramReminder({ bills = [], subscriptions = [], now = ne
       const diffMs = renewalDate.getTime() - today.getTime();
       const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
-      if (diffDays <= 5) {
+      if (diffDays <= SUBSCRIPTION_NOTICE_DAYS) {
         dueSubs.push({ ...sub, diffDays });
       }
     }
@@ -99,11 +81,11 @@ export function buildTelegramReminder({ bills = [], subscriptions = [], now = ne
         const amt = Number(b.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         let status = '';
         if (b.diffDays < 0) {
-          status = `🚨 <b>OVERDUE by ${Math.abs(b.diffDays)} days</b>`;
+          status = `🚨 <b>OVERDUE by ${Math.abs(b.diffDays)} day${b.diffDays === -1 ? '' : 's'}</b>`;
         } else if (b.diffDays === 0) {
           status = `⏰ <b>DUE TODAY</b>`;
         } else {
-          status = `Due in ${b.diffDays} days`;
+          status = `Due in ${b.diffDays} day${b.diffDays === 1 ? '' : 's'}`;
         }
         message += `• <b>${escapeHtml(b.biller)}</b>: ₱${amt}\n  ↳ ${status}\n\n`;
       });
@@ -114,7 +96,7 @@ export function buildTelegramReminder({ bills = [], subscriptions = [], now = ne
       message += `🔄 <b>Heads up: ${dueSubs.length} Subscription${dueSubs.length > 1 ? 's' : ''} Renewing Soon!</b>\n\n`;
       dueSubs.forEach((sub) => {
         const amt = Number(sub.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        message += `• <b>${escapeHtml(sub.name)}</b>: ₱${amt}\n  ↳ Renews in ${sub.diffDays} days (${escapeHtml(sub.cycle)})\n  ↳ <i>Ignore this if keeping it, or cancel now to avoid charges.</i>\n\n`;
+        message += `• <b>${escapeHtml(sub.name)}</b>: ₱${amt}\n  ↳ ${renewalText(sub.diffDays)} (${escapeHtml(sub.cycle)})\n  ↳ <i>Ignore this if keeping it, or cancel now to avoid charges.</i>\n\n`;
       });
     }
 
