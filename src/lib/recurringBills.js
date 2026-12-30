@@ -51,9 +51,28 @@ async function generatedBillId(bill) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function ensureUpcomingBills(client, { userId, month, recurringBills, existingBills }) {
+// A bill whose schedule or channel was edited after it was created still belongs
+// to its biller. Let each such bill account for one unmatched template.
+function withoutEditedMatches(missing, existingBills, templateIdentities) {
+  const edited = new Map();
+  for (const bill of existingBills) {
+    if (templateIdentities.has(billIdentity(bill))) continue;
+    const biller = normalize(bill.biller);
+    edited.set(biller, (edited.get(biller) || 0) + 1);
+  }
+  return missing.filter((bill) => {
+    const biller = normalize(bill.biller);
+    const count = edited.get(biller) || 0;
+    if (count) edited.set(biller, count - 1);
+    return !count;
+  });
+}
+
+// inProgress: the month has already started, so its bills may have been edited.
+export async function ensureUpcomingBills(client, { userId, month, recurringBills, existingBills, inProgress = false }) {
   const identities = new Set(existingBills.map(billIdentity));
-  const missing = [];
+  const templateIdentities = new Set();
+  let missing = [];
   for (const recurring of recurringBills) {
     const bill = {
       user_id: userId,
@@ -66,11 +85,15 @@ export async function ensureUpcomingBills(client, { userId, month, recurringBill
       status: 'Unpaid',
     };
     const identity = billIdentity(bill);
+    templateIdentities.add(identity);
     if (identities.has(identity)) continue;
     identities.add(identity);
     missing.push({ ...bill, id: await generatedBillId(bill) });
   }
 
+  if (inProgress) {
+    missing = withoutEditedMatches(missing, existingBills.filter((bill) => bill.month === month), templateIdentities);
+  }
   if (!missing.length) return existingBills;
   // DO NOTHING on conflict, never overwrite an amount with the generated zero.
   const { error } = await client.from('bills').upsert(missing, {

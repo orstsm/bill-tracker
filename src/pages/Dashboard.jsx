@@ -1,13 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../context/auth';
 import { supabase } from '../lib/supabase';
-import { getBillingMonth, getCurrentMonthStr, getNextMonthStr, parseDueDateLogic, withTimeout, getRemainingMondays } from '../lib/utils';
+import { getCurrentMonthStr, getNextMonthStr, parseDueDateLogic, withTimeout, getRemainingMondays } from '../lib/utils';
 import { cashPosition, DEFAULT_WEEKLY_BUDGET, formatMoney, resolveWeeklyBudget, summarizeMonth, toCentavos } from '../lib/money';
 import { nextRenewal } from '../lib/subscriptionDates';
-import { isRolloverMarker, mergePendingWithdrawals, writeCashWithdrawal } from '../lib/withdrawals';
-import { readAllRows, writeUnpaidBill } from '../lib/dashboardQueries';
+import { isRolloverMarker, mergePendingWithdrawals, oldestOpenMonth, writeCashWithdrawal } from '../lib/withdrawals';
+import { readAllRows } from '../lib/dashboardQueries';
+import { createBillWriter } from '../lib/billWrites';
 import { SETTINGS_FIELDS } from '../data/settingsFields';
 import useSwipeNav from '../hooks/useSwipeNav';
+import useReminders, { remindersCacheKey } from '../hooks/useReminders';
 import IosDashboard from '../components/IosDashboard';
 import { ensureUpcomingBills, reconcileBillPlaceholders } from '../lib/recurringBills';
 
@@ -19,6 +21,8 @@ export default function Dashboard() {
   const hasLoadedDashboardRef = useRef(false);
   const fetchVersionRef = useRef(0);
   const syncingRef = useRef(false);
+  const billWriter = useMemo(() => createBillWriter({ client: supabase, userId }), [userId]);
+  const reminders = useReminders(userId);
   const invalidateDashboard = useCallback(() => { ++fetchVersionRef.current; }, []);
 
   const [activeTab, setActiveTab] = useState('active');
@@ -29,6 +33,7 @@ export default function Dashboard() {
   const [isRemoveBillerOpen, setIsRemoveBillerOpen] = useState(false);
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [isAddSubOpen, setIsAddSubOpen] = useState(false);
+  const [editingReminder, setEditingReminder] = useState(null); // {} for a new one
 
   // Expandable states (shared/mutually exclusive)
   const [currentMonthExpanded, setCurrentMonthExpanded] = useState(false);
@@ -78,11 +83,12 @@ export default function Dashboard() {
     setIsRemoveBillerOpen((v) => v ? false : v);
     setIsWithdrawOpen((v) => v ? false : v);
     setIsAddSubOpen((v) => v ? false : v);
+    setEditingReminder(null);
     setShowCloseMonthModal((v) => v ? false : v);
   }, []);
 
   const showAutomaticRollover = Boolean(pendingAutoRollover && pendingAutoRollover !== dismissedRollover);
-  const anyModalOpen = isAddMenuOpen || isAddBillerOpen || isRemoveBillerOpen || isWithdrawOpen || isAddSubOpen || showCloseMonthModal || showAutomaticRollover || Boolean(detailSheet || editingField);
+  const anyModalOpen = isAddMenuOpen || isAddBillerOpen || isRemoveBillerOpen || isWithdrawOpen || isAddSubOpen || showCloseMonthModal || showAutomaticRollover || Boolean(detailSheet || editingField || editingReminder);
   const activeIndex = TAB_ORDER.indexOf(activeTab);
   const handleSwipeIndexChange = useCallback((index) => switchTab(TAB_ORDER[index]), [switchTab]);
 
@@ -101,6 +107,7 @@ export default function Dashboard() {
   const handleLogout = async () => {
     if (user?.id) {
       localStorage.removeItem(`offline_dashboard_data_${user.id}`);
+      localStorage.removeItem(remindersCacheKey(user.id));
     }
     localStorage.removeItem('bill_tracker_last_user');
     localStorage.removeItem('offline_dashboard_data');
@@ -161,12 +168,10 @@ export default function Dashboard() {
 
       const currentCalMonth = getCurrentMonthStr();
       const nextCalMonth = getNextMonthStr();
-      const prevCalMonth = getBillingMonth(-1);
       const todayDay = new Date().getDate();
 
       // Detect Rollovers
       const hasRolledOverCurrent = (wData || []).some(w => isRolloverMarker(w, currentCalMonth));
-      const hasRolledOverPrev = (wData || []).some(w => isRolloverMarker(w, prevCalMonth));
 
       let appActiveMonth = currentCalMonth;
       let earlyRolloverMonth = null;
@@ -177,16 +182,23 @@ export default function Dashboard() {
 
       // Generate only missing instances after a successful live read. Stable
       // primary keys make simultaneous fetches/devices safe to retry.
-      if ((todayDay >= 15 || hasRolledOverCurrent) && fetchSuccess && (rbData || []).length > 0 && navigator.onLine) {
-        try {
-          bData = await withTimeout(ensureUpcomingBills(supabase, {
-            userId,
-            month: nextCalMonth,
-            recurringBills: rbData,
-            existingBills: bData || [],
-          }), 6000);
-        } catch (error) {
-          console.warn('Could not generate upcoming bills; keeping the existing list.', error);
+      const monthsToFill = [];
+      // The app may not have been opened since the 15th of last month.
+      if (!hasRolledOverCurrent) monthsToFill.push(currentCalMonth);
+      if (todayDay >= 15 || hasRolledOverCurrent) monthsToFill.push(nextCalMonth);
+      if (fetchSuccess && (rbData || []).length > 0 && navigator.onLine) {
+        for (const month of monthsToFill) {
+          try {
+            bData = await withTimeout(ensureUpcomingBills(supabase, {
+              userId,
+              month,
+              recurringBills: rbData,
+              existingBills: bData || [],
+              inProgress: month === currentCalMonth,
+            }), 6000);
+          } catch (error) {
+            console.warn(`Could not generate ${month} bills; keeping the existing list.`, error);
+          }
         }
       }
 
@@ -200,7 +212,7 @@ export default function Dashboard() {
       }
 
       const pendingWithdrawals = JSON.parse(localStorage.getItem(`offline_withdrawals_${userId}`) || '[]');
-      const pendingBills = JSON.parse(localStorage.getItem(`offline_bill_updates_${userId}`) || '[]');
+      const pendingBills = billWriter.pending();
       const { withdrawals, pendingClosedCentavos } = mergePendingWithdrawals(wData || [], pendingWithdrawals);
       const weeklyBudgetStorageKey = `weekly_budget:${userId}`;
       const weeklyBudget = resolveWeeklyBudget(sData?.weekly_budget, localStorage.getItem(weeklyBudgetStorageKey));
@@ -212,9 +224,7 @@ export default function Dashboard() {
       const hasPendingChanges = pendingWithdrawals.length > 0 || pendingBills.length > 0;
       const fallbackStatus = hasCachedData ? 'Showing data saved on this device.' : 'Connect to load your account data.';
       setDataStatus(hasPendingChanges ? 'Changes saved on this device. Sync pending.' : fetchSuccess ? '' : fallbackStatus);
-      const previousMonthHasActivity = (bData || []).some(b => b.month === prevCalMonth)
-        || withdrawals.some(w => w.month === prevCalMonth && toCentavos(w.amount) !== 0);
-      setPendingAutoRollover(previousMonthHasActivity && !hasRolledOverPrev && !hasRolledOverCurrent ? prevCalMonth : null);
+      setPendingAutoRollover(oldestOpenMonth(bData || [], withdrawals));
 
       const pendingByBill = new Map();
       for (const { billId, payload } of pendingBills) {
@@ -341,7 +351,7 @@ export default function Dashboard() {
         setLoading(false);
       }
     }
-  }, [userId]);
+  }, [userId, billWriter]);
 
   useEffect(() => {
     let active = true;
@@ -358,13 +368,7 @@ export default function Dashboard() {
             date: entry.date || new Date().toISOString(),
           }));
         if (queue.length) localStorage.setItem(withdrawalsKey, JSON.stringify(queue));
-
-        const billUpdatesKey = `offline_bill_updates_${userId}`;
-        const updatesQueue = JSON.parse(localStorage.getItem(billUpdatesKey) || localStorage.getItem('offline_bill_updates') || '[]')
-          .map(update => ({ ...update, mutationId: update.mutationId || crypto.randomUUID() }));
-        if (updatesQueue.length) localStorage.setItem(billUpdatesKey, JSON.stringify(updatesQueue));
         if (queue.length) localStorage.removeItem('offline_withdrawals');
-        if (updatesQueue.length) localStorage.removeItem('offline_bill_updates');
 
         for (const entry of queue) {
           if (!active) break;
@@ -377,16 +381,7 @@ export default function Dashboard() {
           localStorage.setItem(withdrawalsKey, JSON.stringify(remaining));
         }
 
-        for (const update of updatesQueue) {
-          if (!active) break;
-          const { error } = await writeUnpaidBill(supabase, userId, update.billId, update.payload);
-          if (error) {
-            console.warn('Bill update is still pending sync', error.code);
-            break;
-          }
-          const remaining = JSON.parse(localStorage.getItem(billUpdatesKey) || '[]').filter(item => item.mutationId !== update.mutationId);
-          localStorage.setItem(billUpdatesKey, JSON.stringify(remaining));
-        }
+        await billWriter.flush(() => active);
       } catch (error) {
         console.warn('Background sync failed; preserving the offline queue.', error);
       } finally {
@@ -408,95 +403,55 @@ export default function Dashboard() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('focus', handleOnline);
     };
-  }, [userId, fetchDashboardData, invalidateDashboard]);
-
-  const queueBillUpdate = (billId, payload) => {
-    const queueKey = `offline_bill_updates_${userId}`;
-    const queue = JSON.parse(localStorage.getItem(queueKey) || '[]');
-    queue.push({ billId, payload, mutationId: crypto.randomUUID() });
-    localStorage.setItem(queueKey, JSON.stringify(queue));
-    fetchDashboardData(true);
-  };
+  }, [userId, billWriter, fetchDashboardData, invalidateDashboard]);
 
   const handleAmountUpdate = async (billId, newAmount, isFinal = false) => {
     try {
-      const payload = { amount: newAmount };
-      if (isFinal) {
-        payload.is_final = true;
-        payload.final_date = new Date().toISOString();
+      const outcome = await billWriter.save(billId, {
+        amount: newAmount,
+        ...(isFinal && { is_final: true, final_date: new Date().toISOString() }),
+      });
+      if (outcome === 'rejected') {
+        alert('Could not update this bill. Check your session and try again.');
+        return;
       }
-
-      let success = false;
-      if (navigator.onLine) {
-        try {
-          const { data, error, status } = await writeUnpaidBill(supabase, userId, billId, payload);
-          if (!error) {
-            success = true;
-            if (!data) alert('This bill changed on another device. The list will refresh.');
-            fetchDashboardData(true);
-          } else if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
-            alert('Could not update this bill. Check your session and try again.');
-            return;
-          }
-        } catch {
-          console.warn("Live update failed or timed out, falling back to offline queue");
-        }
-      }
-
-      if (!success) {
-        queueBillUpdate(billId, payload);
-      }
+      if (outcome === 'changed') alert('This bill changed on another device. The list will refresh.');
+      fetchDashboardData(true);
     } catch (e) {
       console.error("Failed to update amount", e);
       alert('Could not save this bill amount on this device.');
     }
   };
 
+  const announceAllBillsPaid = async () => {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) return;
+    await fetch('/api/telegram', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        message: `🎉 All <b>${dashboardData.appActiveMonth}</b> bills have been paid!\n\nYour total available cash is <b>${formatMoney(netPosition)}</b>.\n\nCheck the app to review!`
+      })
+    });
+  };
+
   const handleMarkAsPaid = async (billId) => {
     try {
-      const payload = { status: 'Paid', paid_date: new Date().toISOString() };
-
-      let success = false;
-      if (navigator.onLine) {
-        try {
-          const { data, error, status } = await writeUnpaidBill(supabase, userId, billId, payload);
-          if (error && status >= 400 && status < 500 && status !== 408 && status !== 429) {
-            alert('Could not update this bill. Check your session and try again.');
-            return;
-          }
-          if (error) throw error;
-          success = true;
-          
-          // Check if this was the last unpaid bill
-          const unpaidCurrent = dashboardData.currentBills.filter(b => b.status !== 'Paid');
-          if (data && unpaidCurrent.length === 1 && unpaidCurrent[0].id === billId) {
-            
-            const { data: sessionData } = await supabase.auth.getSession();
-            const token = sessionData?.session?.access_token;
-
-            if (token) {
-              fetch('/api/telegram', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                  message: `🎉 All <b>${dashboardData.appActiveMonth}</b> bills have been paid!\n\nYour total available cash is <b>${formatMoney(netPosition)}</b>.\n\nCheck the app to review!`
-                })
-              }).catch(console.error);
-            }
-          }
-
-          fetchDashboardData(true);
-        } catch {
-          console.warn("Live mark paid failed or timed out, falling back to offline queue");
-        }
+      const outcome = await billWriter.save(billId, { status: 'Paid', paid_date: new Date().toISOString() });
+      if (outcome === 'rejected') {
+        alert('Could not update this bill. Check your session and try again.');
+        return;
       }
-
-      if (!success) {
-        queueBillUpdate(billId, payload);
+      // Check if this was the last unpaid bill
+      const unpaidCurrent = dashboardData.currentBills.filter(b => b.status !== 'Paid');
+      if (outcome === 'saved' && unpaidCurrent.length === 1 && unpaidCurrent[0].id === billId) {
+        announceAllBillsPaid().catch(console.error);
       }
+      fetchDashboardData(true);
     } catch (e) {
       console.error("Failed to mark as paid", e);
       alert('Could not save this payment on this device.');
@@ -598,8 +553,8 @@ export default function Dashboard() {
       setRolloverError('Reconnect to close the month.');
       return;
     }
-    const hasQueuedChanges = [`offline_withdrawals_${userId}`, `offline_bill_updates_${userId}`]
-      .some(key => JSON.parse(localStorage.getItem(key) || '[]').length > 0);
+    const hasQueuedChanges = billWriter.pending().length > 0
+      || JSON.parse(localStorage.getItem(`offline_withdrawals_${userId}`) || '[]').length > 0;
     if (hasQueuedChanges) {
       setRolloverError('Wait for the pending changes on this device to sync before closing.');
       return;
@@ -694,6 +649,9 @@ export default function Dashboard() {
       isRemoveBillerOpen={isRemoveBillerOpen}
       isWithdrawOpen={isWithdrawOpen}
       isAddSubOpen={isAddSubOpen}
+      reminders={reminders}
+      editingReminder={editingReminder}
+      setEditingReminder={setEditingReminder}
       showCloseMonthModal={showCloseMonthModal}
       setShowCloseMonthModal={setShowCloseMonthModal}
       showAutomaticRollover={showAutomaticRollover}

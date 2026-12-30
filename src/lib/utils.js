@@ -1,4 +1,5 @@
 import { DEFAULT_WEEKLY_BUDGET, toCentavos } from './money.js';
+import { parseBillingMonth } from './billingMonth.js';
 
 export function getBillingMonth(offset = 0, date = new Date()) {
   const month = new Date(date.getFullYear(), date.getMonth() + offset, 1);
@@ -35,8 +36,7 @@ export function parseDueDateLogic(str, billMonthStr) {
   
   let day = parseInt(match[0]);
   
-  let baseDate = new Date(billMonthStr);
-  if (isNaN(baseDate.getTime())) baseDate = new Date();
+  const baseDate = parseBillingMonth(billMonthStr) || new Date();
   
   let month = baseDate.getMonth();
   let year = baseDate.getFullYear();
@@ -72,8 +72,8 @@ export function getRemainingMondays(billingMonth, now = new Date()) {
   let current = new Date(now);
   current.setHours(0, 0, 0, 0);
   if (billingMonth && billingMonth !== getBillingMonth(0, now)) {
-    const start = new Date(billingMonth);
-    if (!Number.isFinite(start.getTime()) || start < current) return 0;
+    const start = parseBillingMonth(billingMonth);
+    if (!start || start < current) return 0;
     current = start;
   }
   const endOfMonth = new Date(current.getFullYear(), current.getMonth() + 1, 0);

@@ -22,10 +22,12 @@ A production-oriented React PWA for tracking monthly bills, withdrawals, subscri
 ## Financial behavior preserved
 
 - Available cash remains `monthly income + savings − bills − withdrawals`
-- Bills whose channel contains `CC` remain excluded from cash-outflow totals
+- Bills paid by credit card stay out of cash-outflow totals. A channel counts as a credit card when it contains `CC` that is not followed by another letter (`BPI CC`, not `Savings Account`)
 - Paid, final, recurring, and upcoming-bill behavior is unchanged
 - Projected cash deducts the editable weekly cash budget for every remaining Monday in the active billing month (₱5,000 by default)
 - Offline withdrawal and bill-update queues remain enabled
+- Bills are created for the current month if they are missing, and for the next month from the 15th
+- If several months are still open, rollover closes the oldest one first
 - Month-end rollover previews the selected month's totals and closes it in one database transaction
 
 ## Setup
@@ -39,6 +41,14 @@ A production-oriented React PWA for tracking monthly bills, withdrawals, subscri
 Initialize a new database with `supabase_setup.sql`, then run `migrate_reliability.sql` in the Supabase SQL editor.
 
 For an existing database, apply `migrate_reliability.sql` before deploying this app version. It adds any missing forecast settings, the subscription billing day, and the database operations for rollover, withdrawals, and recurring biller creation. If an older database has duplicate settings rows for one account, reconcile their balances before retrying the migration. PostgreSQL rejects the migration and preserves the rows in that case.
+
+Then, for both new and existing databases, run `migrate_reminders.sql` before deploying. It adds the reminders table and updates the credit card rule used by month-end rollover. Bills keep working without it, but the Reminders tab stays off.
+
+## Reminders and notes
+
+Reminders live under **Bills → Reminders**. A reminder with a date can repeat and can notify you up to two weeks ahead. One without a date is a note, such as an RFID balance.
+
+The daily job in `api/cron.js` sends due reminders to Telegram as a separate message, after the bill alert. A problem with reminders never stops the bill alert. Adding or changing reminders needs a connection; the saved list stays readable offline.
 
 ## Deployment & Security Configuration
 
