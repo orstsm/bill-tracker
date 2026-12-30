@@ -1,3 +1,4 @@
+// Old one-time import from CSV files. Running it again creates duplicate bills.
 import fs from 'fs';
 import { createClient } from '@supabase/supabase-js';
 import * as dotenv from 'dotenv';

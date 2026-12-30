@@ -1,4 +1,5 @@
--- Supabase SQL Setup for Monthly Bill Tracker
+-- Step 1 of 3 for a NEW database. Run once in the Supabase SQL editor, then run
+-- migrate_reliability.sql and migrate_reminders.sql. See "Database scripts" in README.md.
 
 -- 1. Create Settings table
 CREATE TABLE IF NOT EXISTS public.settings (
@@ -92,7 +93,7 @@ CREATE INDEX IF NOT EXISTS idx_withdrawals_user_month ON public.withdrawals(user
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user_status ON public.subscriptions(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_settings_user_id ON public.settings(user_id);
 
--- 7. Transactional Month-End Rollover RPC
+-- 7. Old month-end function. The app now uses close_billing_month from migrate_reliability.sql.
 CREATE OR REPLACE FUNCTION public.close_month_rollover(
   p_target_month TEXT,
   p_new_savings NUMERIC,

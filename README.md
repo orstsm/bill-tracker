@@ -1,102 +1,205 @@
-# Bill Tracker — iOS redesign
+# Bill Tracker
 
-A production-oriented React PWA for tracking monthly bills, withdrawals, subscriptions, and cash flow. This version preserves the original calculations, adds an editable weekly forecast setting, and presents the tracker in an iOS-style app shell.
+One light app for bills, cash withdrawals, subscriptions, and reminders. It installs on an iPhone from Safari, keeps working on a weak signal, and sends a Telegram message when something is due.
 
-## What changed
+**Contents**
 
-- Four compact, interactive financial cards on Home
-- Expandable unpaid-bills summary on Bills that automatically folds on navigation or outside taps
-- Internal Home tabs for This Month, Upcoming, and Subscriptions
-- Labeled Home, Bills, Activity, and Settings navigation
-- Full-surface page swiping with force-based settling and a synchronized tab indicator
-- Independent scroll position for each top-level page
-- Native-style grouped lists, controls, confirmation sheets, and dark mode
-- Safe-area support, reduced-motion support, accessible buttons, and scalable text
-- Standalone PWA configuration with valid app icons
-- Opens at once from the copy saved on the device, then refreshes
-- Searchable Philippine biller and popular subscription catalogs, plus manual entries with initials logos
-- Specific due-soon notices that name affected billers and subscriptions
-- Keyboard-aware sheets that stay usable when the iPhone keyboard is open
+- Using the app: [Where things are](#where-things-are) · [How the money is counted](#how-the-money-is-counted) · [Closing a month](#closing-a-month) · [Telegram alerts](#telegram-alerts) · [When something looks wrong](#when-something-looks-wrong)
+- Running the app: [Publishing an update](#publishing-an-update) · [Setting up from scratch](#setting-up-from-scratch) · [Database scripts](#database-scripts)
+- Changing the code: [Rules to keep](#rules-to-keep) · [Where the code is](#where-the-code-is)
 
-## Financial behavior preserved
+## Where things are
 
-- Available cash is `monthly income + savings − bills − withdrawals`. Finished months that are not closed yet are deducted too, because savings do not include them
-- Unpaid bills from past months stay on Home and Bills until they are paid
-- Bills paid by credit card stay out of cash-outflow totals. A channel counts as a credit card when it contains `CC` that is not followed by another letter (`BPI CC`, not `Savings Account`)
-- Typing `Credit Card` as a channel saves it as `CC`
-- Paid and final can be undone. After a month is closed its amounts and withdrawals can no longer change, because savings already include them
-- Projected cash deducts the editable weekly cash budget for every remaining Monday in the active billing month (₱5,000 by default)
-- Withdrawals and bill updates are queued when the connection is missing or too weak. A change the database refuses leaves the queue and is shown to the user
-- Bills are created for the current month if they are missing, and for the next month from the 15th
-- If several months are still open, rollover closes the oldest one first
-- Month-end rollover previews the selected month's totals, lists bills that are not paid yet, and closes it in one database transaction
+| Screen | What you do there |
+| --- | --- |
+| **Home** | See available cash, month outflows, projected cash, and unpaid bills. Tap a card for the details. Below the cards: this month's bills, upcoming bills, and subscriptions. |
+| **Bills** | See what is overdue or due within 7 days, manage billers, and open **Reminders**. |
+| **Activity** | See cash withdrawals and the bills of earlier months. |
+| **Settings** | Set the savings balance, monthly income, and weekly cash budget. Close the month. |
 
-## Setup
+| To do this | Go to |
+| --- | --- |
+| Add a biller, a withdrawal, or a reminder | **+** on Home |
+| Add a subscription | Home → **Subscriptions** → **+ Add** |
+| Enter a bill amount or mark it paid | Tap the bill |
+| Undo Paid or change a final amount | Tap the bill → **Mark as unpaid** or **Change final amount** |
+| Delete a withdrawal | Activity → open the month → **Delete**, then tap again |
+| Remove a biller | Bills → **Manage Billers** → **Remove** |
+| Keep a note, such as an RFID balance | Add a reminder and leave the date empty |
 
-1. Copy `.env.example` to `.env.local`.
-2. Add the Supabase project URL and anonymous key.
-3. Run `npm install`.
-4. Run `npm run dev` for development.
-5. Run `npm run build` before deployment.
+**Without a connection** you can still see everything, enter bill amounts, mark bills paid, and log withdrawals. They sync when the connection is back. Everything else needs a connection.
 
-Initialize a new database with `supabase_setup.sql`, then run `migrate_reliability.sql` in the Supabase SQL editor.
+## How the money is counted
 
-For an existing database, apply `migrate_reliability.sql` before deploying this app version. It adds any missing forecast settings, the subscription billing day, and the database operations for rollover, withdrawals, and recurring biller creation. If an older database has duplicate settings rows for one account, reconcile their balances before retrying the migration. PostgreSQL rejects the migration and preserves the rows in that case.
+- **Available cash** = savings balance + monthly income − bills − withdrawals. A finished month that is not closed yet is also subtracted, because savings do not include it.
+- **Projected cash** = available cash − the weekly cash budget for every Monday left in the month.
+- **Credit card bills** are listed but left out of the cash totals. A bill counts as one when its channel contains `CC`, such as `BPI CC`. Typing `Credit Card` is saved as `CC`.
+- **New bills** are created from your billers: for the current month if they are missing, and for the next month from the 15th.
+- **Unpaid bills** from an earlier month stay on Home and Bills until they are paid.
 
-Then, for both new and existing databases, run `migrate_reminders.sql` before deploying. It adds the reminders table and updates the credit card rule used by month-end rollover. Bills keep working without it, but the Reminders tab stays off.
+## Closing a month
+
+Closing carries your available cash into savings and starts the next month. It **cannot be undone**.
+
+1. Enter every bill amount and mark the paid bills.
+2. Go to **Settings → Close and rollover → Review**. It opens in the last 7 days of the month. If a month ended without being closed, the app asks you when you open it.
+3. Read the list of bills that are not paid yet. Closing marks them paid, stops their alerts, and saves a bill without an amount as ₱0.00.
+4. Tap the green button to close.
+5. Enter the new **Monthly income**. Closing resets it to zero.
+
+If several months are open, the oldest one closes first. Amounts and withdrawals of a closed month can no longer change, because savings already include them. If one was wrong, adjust the **Savings balance**.
 
 ## Telegram alerts
 
-`api/cron.js` runs once a day and sends up to two separate messages. A problem with the second never stops the first.
+A job runs once a day at 9 AM Philippine time. On Vercel's free plan it can arrive any time between 9 and 10 AM. It sends up to two messages:
 
-1. Bills that are overdue or due within 7 days, and subscriptions renewing within 5 days
-2. Reminders
+1. **Bills and subscriptions:** unpaid bills that are overdue or due within 7 days, and subscriptions renewing within 5 days.
+2. **Reminders:** each one from the day you chose in **Notify me**, every day until you mark it done.
 
-Bills with no amount yet are left out of Telegram on purpose. The app still lists them as due.
+There is no message when nothing is due. Marking the last unpaid bill of the month as paid also sends an "all paid" message right away.
 
-The app and the alerts read due dates with the same code, `src/lib/dueDates.js`. A bill without a readable due day gets no alert; Manage Billers marks those.
+These bills get **no** alert:
 
-## Reminders and notes
+- Bills without an amount. This is on purpose; the app still lists them as due.
+- Bills without a due day. **Manage Billers** marks those in red.
 
-Reminders live under **Bills → Reminders**. A reminder with a date can repeat and can notify you up to two weeks ahead. One without a date is a note, such as an RFID balance.
+## When something looks wrong
 
-Adding or changing reminders needs a connection; the saved list stays readable offline.
+| What you see | What to do |
+| --- | --- |
+| The app still looks old after an update | Open it for 30 seconds, close it fully, and open it again. |
+| "Showing data saved on this device" | The signal is too weak. Your data is safe and refreshes by itself. |
+| "Changes saved on this device. Sync pending." | Open the app with a good connection. It syncs by itself and the note disappears. |
+| "Could not save: …" | The database refused that change. Enter it again, then tap **OK**. |
+| "One step left" in Reminders | Run `migrate_reminders.sql` in Supabase. |
+| No Telegram alert, but a bill is due | Check that the bill has an amount and a due day. Then follow the steps below. |
 
-## Deployment & Security Configuration
+**If Telegram stays silent**
 
-The application is deployed on Vercel as a single-user private financial dashboard.
+1. In Vercel, open the project → **Observability → Schedules → Cron Jobs → View Logs**. The free plan keeps logs for about one hour, so look shortly after 9 AM.
+2. A `401` means `CRON_SECRET` is wrong. A `500` means a setting is missing, or Telegram or Supabase returned an error. The log line says which.
+3. Correct the setting in **Settings → Environments → Production**, then redeploy. A changed setting only works after a new deployment.
 
-### Environment Variables
+## Publishing an update
 
-Configure these in your Vercel Project Settings (and local `.env.local`):
+1. Run the checks. All three must finish without errors.
 
-```text
-# Client & Supabase public configuration
-VITE_SUPABASE_URL=https://<your-project>.supabase.co
-VITE_SUPABASE_ANON_KEY=<your-anon-publishable-key>
+   ```bash
+   npm run lint && npm test && npm run build
+   ```
 
-# Single-user server configuration (Vercel Serverless & Cron)
-OWNER_USER_ID=<your-supabase-user-uuid>
-CRON_SECRET=<your-random-32-char-cron-secret>
-SUPABASE_SERVICE_ROLE_KEY=<your-supabase-service-role-key>
+2. Commit on a new branch and push it. Replace `my-change` with a short name.
 
-# Telegram notifications (optional - bot alerts for owner)
-TELEGRAM_BOT_TOKEN=<your-telegram-bot-token>
-TELEGRAM_CHAT_ID=<your-telegram-chat-id>
-```
+   ```bash
+   git switch -c my-change
+   git add -A
+   git commit -m "Describe the change"
+   git push -u origin my-change
+   ```
 
-### Security Checklist for Production
+3. On GitHub, open the pull request and merge it into `main`. Vercel publishes `main` by itself.
+4. Wait until Vercel shows **Ready**.
+5. Open the app for 30 seconds, close it fully, and open it again.
 
-1. **Disable Public Signups**: In Supabase Dashboard ➔ **Authentication** ➔ **Providers** ➔ **Email**, turn off **"Enable Sign Up"** so no unauthorized accounts can be registered.
-2. **Authenticated Endpoints**:
-   - `/api/cron` requires `Authorization: Bearer <CRON_SECRET>` (sent automatically by Vercel Cron) and strictly queries records owned by `OWNER_USER_ID`.
-   - `/api/telegram` requires a valid Supabase JWT bearer token belonging to `OWNER_USER_ID`. Unauthenticated requests are rejected.
+If the change came with a database script, run the script in Supabase **before** merging.
 
-## Checks
+If an update breaks something, open **Deployments** in Vercel and roll back to the previous one. Your data is not affected.
+
+## Setting up from scratch
+
+You need free accounts on [Supabase](https://supabase.com), [Vercel](https://vercel.com), and [Telegram](https://telegram.org), and Node.js 22.12 or newer.
+
+### 1. Supabase: the database
+
+1. Create a project.
+2. In the **SQL Editor**, run these three files one at a time, in this order:
+   1. `supabase_setup.sql`
+   2. `migrate_reliability.sql`
+   3. `migrate_reminders.sql`
+3. In **Authentication → Users**, add your own user, and copy its **UID**.
+4. In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**.
+5. In **Settings → API Keys**, copy the **publishable** key and the **secret** key.
+
+### 2. Telegram: the bot
+
+1. In Telegram, message `@BotFather`, send `/newbot`, and copy the bot token.
+2. Send any message to your new bot.
+3. Open `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy the number after `"chat":{"id":`.
+
+### 3. Vercel: the website
+
+1. Import this repository as a new project.
+2. In **Settings → Environments → Production**, add these seven:
+
+   | Name | Value |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | Your Supabase project URL |
+   | `VITE_SUPABASE_ANON_KEY` | The publishable key (`sb_publishable_…`) |
+   | `SUPABASE_SERVICE_ROLE_KEY` | The secret key (`sb_secret_…`) |
+   | `OWNER_USER_ID` | Your user's UID |
+   | `CRON_SECRET` | A long random text that you make up |
+   | `TELEGRAM_BOT_TOKEN` | The bot token |
+   | `TELEGRAM_CHAT_ID` | Your chat number |
+
+3. Deploy, and copy the address of the site.
+4. Back in Supabase, open **Authentication → URL Configuration** and set **Site URL** to that address. The password reset email needs it.
+
+> The secret key can read and change all data. Keep it only in Vercel. Never give it a name that starts with `VITE_`, because those values are visible to anyone who opens the site.
+>
+> Supabase retires its older keys, which start with `eyJ`, in early 2027. If you still use one, paste the new secret key over it in Vercel and redeploy. Vercel cannot show a saved key that has a lock icon, so when in doubt, replace it.
+
+### 4. iPhone: install it
+
+Open the address in Safari, tap **Share → Add to Home Screen**, and sign in from the new icon.
+
+### 5. Your computer: only for changing the code
 
 ```bash
-npm run lint
-npm test
-npm run build
-npm audit
+npm install
+cp .env.example .env.local
+npm run dev
 ```
+
+Fill in the first two values in `.env.local`. The app then runs on your computer **with your real data**. The Telegram job runs only on Vercel.
+
+## Database scripts
+
+| File | Use |
+| --- | --- |
+| `supabase_setup.sql` | New database only. Step 1: tables and access rules. |
+| `migrate_reliability.sql` | Step 2: month end, withdrawals, and adding billers. |
+| `migrate_reminders.sql` | Step 3: reminders and the credit card rule. |
+| `migrate_weekly_budget.sql` | **Old, do not run.** Already part of steps 1 and 2. |
+| `production_optimization.sql` | **Old, do not run.** It deletes duplicate settings rows and adds a month-end function the app no longer uses. |
+| `migrate.js` | **Old.** Imported the first data from CSV files. Running it again creates duplicates. |
+
+An existing database needs only the steps it has not had yet. Steps 2 and 3 must run in this order. If step 2 stops because one account has two settings rows, nothing is changed: remove the wrong row, then run it again.
+
+## Rules to keep
+
+These protect the data and the alerts. Most of them have a test.
+
+- **Telegram:** the bill alert goes first and on its own, so nothing else can block it. Send new kinds of alerts as separate messages. Compare the exact text before and after a change.
+- **Due dates:** the app and the alerts both use `src/lib/dueDates.js`, so they always agree.
+- **Alert time:** keep the schedule in `vercel.json` between 00:00 and 15:59 UTC. Outside those hours, the date on the server is not the date in the Philippines.
+- **Credit cards:** the rule exists twice, in `src/lib/money.js` and in the database function `close_billing_month`. Change both together.
+- **Bill edits:** always save through `src/lib/billWrites.js`, so an older edit never replaces a newer one.
+- **Sign-in:** keep the storage key in `src/lib/supabase.js`, or everyone is signed out.
+- **Month names:** read them with `src/lib/billingMonth.js`. Safari cannot read "January 2027" as a date.
+- **Billy:** run only one animation at a time on each part of him. Safari on iPhone gets stuck otherwise.
+
+## Where the code is
+
+| Folder or file | Contents |
+| --- | --- |
+| `src/pages/Dashboard.jsx` | Loads and saves the data |
+| `src/components/` | The screens and sheets |
+| `src/lib/dashboardView.js` | Decides what each screen lists |
+| `src/lib/` | Rules for money, dates, syncing, and messages |
+| `src/data/` | The biller and subscription catalogs |
+| `api/cron.js` | The daily Telegram job |
+| `api/telegram.js` | The "all paid" message |
+| `tests/` | Automatic checks (`npm test`) |
+| `logo/` | Original artwork, not published with the app |
+
+Built with React, Vite, and Supabase, and hosted on Vercel.

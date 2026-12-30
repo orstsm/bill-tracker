@@ -1,6 +1,7 @@
+-- OLD, DO NOT RUN. It deletes duplicate settings rows and adds a month-end
+-- function the app no longer uses. See "Database scripts" in README.md.
 -- ==============================================================================
 -- Production Optimization & Constraint Patch for Bill Tracker
--- Run this script in the Supabase SQL Editor (Dashboard > SQL Editor > New Query)
 -- ==============================================================================
 
 -- 1. Deduplicate settings table (if any duplicate rows exist per user, keep the latest)

@@ -1,4 +1,4 @@
--- Run once in the Supabase SQL editor, after migrate_reliability.sql and before
+-- Step 3 of 3. Run once in the Supabase SQL editor, after migrate_reliability.sql and before
 -- deploying this app version. It is safe to run again.
 BEGIN;
 

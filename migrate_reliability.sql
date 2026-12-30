@@ -1,3 +1,5 @@
+-- Step 2 of 3. Run in the Supabase SQL editor after supabase_setup.sql, then run
+-- migrate_reminders.sql. That order matters: step 3 replaces close_billing_month.
 BEGIN;
 
 CREATE UNIQUE INDEX IF NOT EXISTS unique_settings_user_id ON public.settings (user_id);
