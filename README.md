@@ -88,18 +88,15 @@ These bills get **no** alert:
    npm run lint && npm test && npm run build
    ```
 
-2. Commit on a new branch and push it. Replace `my-change` with a short name.
-
-   ```bash
-   git switch -c my-change
-   git add -A
-   git commit -m "Describe the change"
-   git push -u origin my-change
-   ```
-
-3. On GitHub, open the pull request and merge it into `main`. Vercel publishes `main` by itself.
+2. Send the change to GitHub with **GitHub Desktop**:
+   1. Choose **Branch → New Branch** and give it a short name.
+   2. Write what changed in the **Summary** box and click **Commit**.
+   3. Click **Publish branch**.
+3. Click **Create Pull Request**. On the GitHub page that opens, create it and merge it into `main`. Vercel publishes `main` by itself.
 4. Wait until Vercel shows **Ready**.
 5. Open the app for 30 seconds, close it fully, and open it again.
+
+If you use `git push` in a terminal and it asks for a password, your GitHub password will not work there. Press **Control + C** and use GitHub Desktop.
 
 If the change came with a database script, run the script in Supabase **before** merging.
 
