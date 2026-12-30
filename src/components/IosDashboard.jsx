@@ -22,12 +22,13 @@ import AddBillerModal from './AddBillerModal';
 import RemoveBillerModal from './RemoveBillerModal';
 import WithdrawModal from './WithdrawModal';
 import AddSubModal from './AddSubModal';
+import BillyGreeting from './BillyGreeting';
 import HeaderMascot from './HeaderMascot';
 import ReminderList from './ReminderList';
 import ReminderSheet from './ReminderSheet';
 import SettingsMoneyEditor from './SettingsMoneyEditor';
 import { SETTINGS_FIELDS } from '../data/settingsFields';
-import { formatMoney as money } from '../lib/money';
+import { billTotals, formatMoney as money } from '../lib/money';
 import { isReminderDue } from '../lib/reminders';
 import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending, parseDueDateLogic } from '../lib/utils';
 import useVisualViewport from '../hooks/useVisualViewport';
@@ -68,14 +69,14 @@ const getAttentionMessage = (bills, subscriptions, reminders) => {
   return `${list} ${names.length === 1 ? 'needs' : 'need'} attention!`;
 };
 
-function PageHeader({ title, eyebrow, action, actionLabel = 'Add', mascot = false, mascotActive = false }) {
+function PageHeader({ title, eyebrow, action, actionLabel = 'Add', mascot, mascotActive = false }) {
   return (
     <header className={`page-header${mascot ? ' page-header-with-mascot' : ''}`}>
       <div className="page-header-copy">
         {eyebrow && <p className="page-eyebrow">{eyebrow}</p>}
         <div className="page-header-title-row">
           <h1 className="page-title">{title}</h1>
-          {mascot && <HeaderMascot active={mascotActive} />}
+          {mascot && <HeaderMascot scene={mascot} active={mascotActive} />}
         </div>
       </div>
       {action && (
@@ -150,34 +151,6 @@ function EmptyState({ title, detail }) {
       <strong>{title}</strong>
       <span>{detail}</span>
     </div>
-  );
-}
-
-function PugMascot({ compact, inline = false, unpaidCount, onOpenBills }) {
-  const billStatus = unpaidCount > 0
-    ? `${unpaidCount} unpaid bill${unpaidCount === 1 ? '' : 's'} still on the list!`
-    : 'Every bill is checked off!';
-
-  return (
-    <button
-      className={`pug-mascot${compact ? ' is-compact' : ''}${inline ? ' is-inline' : ''}`}
-      type="button"
-      onClick={(event) => {
-        event.currentTarget.blur();
-        onOpenBills();
-      }}
-      aria-label={`${billStatus}. Open Bills.`}
-    >
-      <span className="pug-mascot-art" aria-hidden="true">
-        <span className="pug-mascot-halo" />
-        <img src="/mascot/bill-tracker-pug.png" alt="" draggable="false" />
-        <span className="pug-mascot-check"><CheckCircle2 /></span>
-      </span>
-      <span className="pug-mascot-copy">
-        <strong>Billy is on it!</strong>
-        <span>{billStatus} <span aria-hidden="true">›</span></span>
-      </span>
-    </button>
   );
 }
 
@@ -256,7 +229,7 @@ function HistorySections({ historyMonths, expandedMonth, setExpandedMonth, onAmo
     <div className="content-stack">
       {months.map((month) => {
         const expanded = expandedMonth === month;
-        const total = historyMonths[month].reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0);
+        const { total } = billTotals(historyMonths[month]);
         return (
           <MonthSection
             key={month}
@@ -265,7 +238,7 @@ function HistorySections({ historyMonths, expandedMonth, setExpandedMonth, onAmo
             expanded={expanded}
             onToggle={() => setExpandedMonth(expanded ? null : month)}
           >
-            <BillList bills={historyMonths[month]} onAmountUpdate={onAmountUpdate} onMarkPaid={onMarkPaid} isHistory />
+            <BillList bills={historyMonths[month]} onAmountUpdate={onAmountUpdate} onMarkPaid={onMarkPaid} isHistory showTotal />
           </MonthSection>
         );
       })}
@@ -279,6 +252,7 @@ export default function IosDashboard(props) {
   const billsOverviewRef = useRef(null);
   const pendingBillFocusRef = useRef(null);
   const pendingSettingsEditRef = useRef(null);
+  const billySpokenRef = useRef(false);
   const [billsView, setBillsView] = useState('bills');
 
   const {
@@ -506,8 +480,10 @@ export default function IosDashboard(props) {
               )}
 
               {isMonthListExpanded && homeTab === 'current' && (
-                <PugMascot
+                <BillyGreeting
                   compact
+                  active={activeTab === 'active'}
+                  spokenRef={billySpokenRef}
                   unpaidCount={unpaidActiveCount}
                   onOpenBills={viewBills}
                 />
@@ -533,7 +509,7 @@ export default function IosDashboard(props) {
                       expanded={earlyRolloverExpanded}
                       onToggle={() => setEarlyRolloverExpanded(!earlyRolloverExpanded)}
                     >
-                      <BillList bills={dashboardData.earlyRolloverBills} {...billListProps} />
+                      <BillList bills={dashboardData.earlyRolloverBills} {...billListProps} showTotal />
                     </MonthSection>
                   )}
                   <MonthSection
@@ -542,12 +518,12 @@ export default function IosDashboard(props) {
                     expanded={currentMonthExpanded}
                     onToggle={() => setCurrentMonthExpanded(!currentMonthExpanded)}
                   >
-                    <BillList bills={dashboardData.currentBills} {...billListProps} />
+                    <BillList bills={dashboardData.currentBills} {...billListProps} showTotal />
                   </MonthSection>
                   {!isMonthListExpanded && (
-                    <PugMascot
-                      compact={false}
-                      inline={attentionCount > 0}
+                    <BillyGreeting
+                      active={activeTab === 'active'}
+                      spokenRef={billySpokenRef}
                       unpaidCount={unpaidActiveCount}
                       onOpenBills={viewBills}
                     />
@@ -556,7 +532,7 @@ export default function IosDashboard(props) {
               ) : homeTab === 'upcoming' ? (
                 dashboardData.upcomingMonth ? (
                   <MonthSection title={dashboardData.upcomingMonth} meta="Upcoming" expanded onToggle={() => {}}>
-                    <BillList bills={dashboardData.upcomingBills} onAmountUpdate={handleAmountUpdate} onMarkPaid={handleMarkAsPaid} />
+                    <BillList bills={dashboardData.upcomingBills} onAmountUpdate={handleAmountUpdate} onMarkPaid={handleMarkAsPaid} showTotal />
                   </MonthSection>
                 ) : (
                   <EmptyState title="Nothing scheduled yet" detail="Next month's bills are generated automatically on the 15th." />
@@ -581,7 +557,7 @@ export default function IosDashboard(props) {
             <div className="page-inner">
               <PageHeader
                 title="Bills"
-                mascot
+                mascot="walk"
                 mascotActive={activeTab === 'due'}
                 action={() => billsView === 'reminders' ? setEditingReminder({}) : setIsAddMenuOpen(true)}
                 actionLabel={billsView === 'reminders' ? 'Add reminder' : 'Quick actions'}
@@ -682,7 +658,7 @@ export default function IosDashboard(props) {
 
           <section className="app-page" aria-hidden={activeTab !== 'cashLog'} inert={activeTab !== 'cashLog'}>
             <div className="page-inner">
-              <PageHeader title="Activity" mascot mascotActive={activeTab === 'cashLog'} eyebrow="Cash flow and completed months" action={() => setIsWithdrawOpen(true)} actionLabel="Log a cash withdrawal" />
+              <PageHeader title="Activity" mascot="coin" mascotActive={activeTab === 'cashLog'} eyebrow="Cash flow and completed months" action={() => setIsWithdrawOpen(true)} actionLabel="Log a cash withdrawal" />
               <Suspense fallback={<div className="surface empty-state"><div className="loading-spinner" aria-label="Loading activity" /></div>}>
                 <CashLog withdrawals={dashboardData.recentWithdrawals} />
               </Suspense>
@@ -701,7 +677,7 @@ export default function IosDashboard(props) {
 
           <section className="app-page" aria-hidden={activeTab !== 'settings'} inert={activeTab !== 'settings'}>
             <div className="page-inner">
-              <PageHeader title="Settings" mascot mascotActive={activeTab === 'settings'} eyebrow="Account and monthly plan" />
+              <PageHeader title="Settings" mascot="ride" mascotActive={activeTab === 'settings'} eyebrow="Account and monthly plan" />
               <section className="settings-group">
                 <p className="settings-caption">Starting funds</p>
                 <div className="surface">

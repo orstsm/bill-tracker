@@ -1,0 +1,138 @@
+/* Walking Billy: one picture cut into a body, head, tail and four legs with knees.
+   The leg angles are worked out so that a paw on the ground moves back at walking
+   speed and never slides. One full step covers 17.13px (STEP_PX in HeaderMascot.jsx).
+   Legs land in a dog's order: near hind, near front, far hind, far front. */
+.billy-walker { width: 77px; height: 57px; bottom: -13px; }
+.billy .billy-part { background: url('./assets/mascot/billy-walk.webp') 0 0 / 144px 99px no-repeat; }
+.billy .billy-body { left: 0px; top: 15px; width: 57px; height: 33px; background-position: 0px -47px; }
+.billy .billy-head { left: 30px; top: 0px; width: 39px; height: 34px; background-position: -77px 0px; transform-origin: 13.67px 26px; }
+.billy .billy-wag { left: 2px; top: 8px; width: 19px; height: 18px; background-position: -98px -47px; transform-origin: 6px 14.33px; }
+.billy .billy-sad { left: 0px; top: 3px; width: 76px; height: 46px; background-position: 0px 0px; opacity: 0; }
+.billy-leg.is-near-hind, .billy-leg.is-far-hind { transform-origin: 9.5px 33.83px; }
+.billy-leg.is-near-front, .billy-leg.is-far-front { transform-origin: 29.67px 36px; }
+.is-near-hind .billy-thigh, .is-far-hind .billy-thigh { left: 0px; top: 24px; width: 19px; height: 25px; background-position: -58px -47px; }
+.is-near-front .billy-thigh, .is-far-front .billy-thigh { left: 23px; top: 35px; width: 16px; height: 18px; background-position: -118px -47px; }
+.is-near-hind .billy-shin, .is-far-hind .billy-shin { left: 0px; top: 40px; width: 15px; height: 17px; background-position: -17px -81px; transform-origin: 5.83px 4.67px; }
+.is-near-front .billy-shin, .is-far-front .billy-shin { left: 27px; top: 42px; width: 15px; height: 15px; background-position: -49px -81px; transform-origin: 5.33px 4.83px; }
+.is-far-hind .billy-thigh { background-position: -78px -47px; }
+.is-far-front .billy-thigh { background-position: 0px -81px; }
+.is-far-hind .billy-shin { background-position: -33px -81px; }
+.is-far-front .billy-shin { background-position: -65px -81px; }
+
+.billy-leg.is-near-hind { transform: rotate(-29.0deg); }
+.is-near-hind .billy-shin { transform: rotate(23.5deg); }
+.is-playing .is-near-hind { animation-name: billy-near-hind, billy-near-hind; }
+.is-playing .is-near-hind .billy-shin { animation-name: billy-near-hind-shin, billy-near-hind-shin; }
+.billy-leg.is-near-front { transform: rotate(44.2deg); }
+.is-near-front .billy-shin { transform: rotate(-24.8deg); }
+.is-playing .is-near-front { animation-name: billy-near-front, billy-near-front; }
+.is-playing .is-near-front .billy-shin { animation-name: billy-near-front-shin, billy-near-front-shin; }
+.billy-leg.is-far-hind { left: 8.67px; top: -1.5px; transform: rotate(4.7deg); }
+.is-far-hind .billy-shin { transform: rotate(1.1deg); }
+.is-playing .is-far-hind { animation-name: billy-far-hind, billy-far-hind; }
+.is-playing .is-far-hind .billy-shin { animation-name: billy-far-hind-shin, billy-far-hind-shin; }
+.billy-leg.is-far-front { left: 13px; top: -1.5px; transform: rotate(21.5deg); }
+.is-far-front .billy-shin { transform: rotate(-25.2deg); }
+.is-playing .is-far-front { animation-name: billy-far-front, billy-far-front; }
+.is-playing .is-far-front .billy-shin { animation-name: billy-far-front-shin, billy-far-front-shin; }
+
+.is-playing .billy-leg,
+.is-playing .billy-shin {
+  animation-duration: var(--step);
+  animation-timing-function: linear;
+  animation-delay: var(--out), var(--back);
+  animation-iteration-count: var(--steps);
+}
+
+@keyframes billy-near-hind {
+  0%, 100% { transform: rotate(-29.0deg); }
+  36% { transform: rotate(-1.4deg); }
+  72% { transform: rotate(9.0deg); }
+  75.5% { transform: rotate(15.7deg); }
+  79.5% { transform: rotate(21.3deg); }
+  83% { transform: rotate(20.5deg); }
+  86% { transform: rotate(15.4deg); }
+  89% { transform: rotate(7.4deg); }
+  92.5% { transform: rotate(-4.1deg); }
+  96% { transform: rotate(-16.6deg); }
+}
+@keyframes billy-near-hind-shin {
+  0%, 100% { transform: rotate(23.4deg); }
+  36% { transform: rotate(0.1deg); }
+  72% { transform: rotate(12.9deg); }
+  75.5% { transform: rotate(-2.7deg); }
+  79.5% { transform: rotate(-22.4deg); }
+  83% { transform: rotate(-33.2deg); }
+  86% { transform: rotate(-35.9deg); }
+  89% { transform: rotate(-31.9deg); }
+  92.5% { transform: rotate(-19.6deg); }
+  96% { transform: rotate(-0.4deg); }
+}
+@keyframes billy-near-front {
+  0%, 100% { transform: rotate(44.2deg); }
+  3.5% { transform: rotate(51.4deg); }
+  6.5% { transform: rotate(52.5deg); }
+  12% { transform: rotate(43.2deg); }
+  17.5% { transform: rotate(25.2deg); }
+  20.5% { transform: rotate(13.9deg); }
+  24.5% { transform: rotate(-3.4deg); }
+  62.5% { transform: rotate(29.0deg); }
+  97% { transform: rotate(33.9deg); }
+}
+@keyframes billy-near-front-shin {
+  0%, 100% { transform: rotate(-24.8deg); }
+  3.5% { transform: rotate(-47.9deg); }
+  6.5% { transform: rotate(-61.6deg); }
+  12% { transform: rotate(-68.8deg); }
+  17.5% { transform: rotate(-51.4deg); }
+  20.5% { transform: rotate(-32.5deg); }
+  24.5% { transform: rotate(3.7deg); }
+  62.5% { transform: rotate(-27.8deg); }
+  97% { transform: rotate(0.0deg); }
+}
+@keyframes billy-far-hind {
+  0%, 100% { transform: rotate(4.7deg); }
+  22% { transform: rotate(9.0deg); }
+  24.5% { transform: rotate(13.5deg); }
+  31% { transform: rotate(21.6deg); }
+  37% { transform: rotate(13.0deg); }
+  43% { transform: rotate(-5.9deg); }
+  50% { transform: rotate(-29.0deg); }
+  75% { transform: rotate(-7.7deg); }
+}
+@keyframes billy-far-hind-shin {
+  0%, 100% { transform: rotate(1.1deg); }
+  22% { transform: rotate(12.9deg); }
+  24.5% { transform: rotate(2.7deg); }
+  31% { transform: rotate(-27.9deg); }
+  37% { transform: rotate(-35.3deg); }
+  43% { transform: rotate(-17.2deg); }
+  50% { transform: rotate(23.4deg); }
+  75% { transform: rotate(2.4deg); }
+}
+@keyframes billy-far-front {
+  0%, 100% { transform: rotate(21.5deg); }
+  23.5% { transform: rotate(33.9deg); }
+  47% { transform: rotate(33.9deg); }
+  50.5% { transform: rotate(45.6deg); }
+  54% { transform: rotate(51.9deg); }
+  57.5% { transform: rotate(51.9deg); }
+  60.5% { transform: rotate(47.0deg); }
+  66.5% { transform: rotate(28.8deg); }
+  69.5% { transform: rotate(17.8deg); }
+  73% { transform: rotate(2.9deg); }
+  78% { transform: rotate(-2.0deg); }
+}
+@keyframes billy-far-front-shin {
+  0%, 100% { transform: rotate(-25.2deg); }
+  23.5% { transform: rotate(-26.1deg); }
+  47% { transform: rotate(0.0deg); }
+  50.5% { transform: rotate(-28.5deg); }
+  54% { transform: rotate(-50.6deg); }
+  57.5% { transform: rotate(-64.7deg); }
+  60.5% { transform: rotate(-69.4deg); }
+  66.5% { transform: rotate(-56.2deg); }
+  69.5% { transform: rotate(-39.5deg); }
+  73% { transform: rotate(-10.2deg); }
+  78% { transform: rotate(3.7deg); }
+}
