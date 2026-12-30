@@ -21,8 +21,11 @@ export default class ErrorBoundary extends Component {
 
   handleResetCache = () => {
     try {
+      // Changes that have not synced exist only on this device, so they stay.
+      const unsynced = Object.entries(localStorage).filter(([key]) => /^(offline_bill_updates|offline_withdrawals|refused_changes)/.test(key));
       localStorage.clear();
       sessionStorage.clear();
+      for (const [key, value] of unsynced) localStorage.setItem(key, value);
     } catch (e) {
       console.warn('Failed to clear storage:', e);
     }
@@ -90,7 +93,7 @@ export default class ErrorBoundary extends Component {
                 margin: '0 0 24px',
               }}
             >
-              An unexpected error occurred while displaying the application. Your database records in Supabase remain safe.
+              An unexpected error occurred while displaying the application. Your saved records are safe, and clearing the cache keeps changes that have not synced yet.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

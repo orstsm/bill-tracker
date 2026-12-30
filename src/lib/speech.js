@@ -6,6 +6,8 @@ const SOUNDS = {
   hi: 'AE', "i'm": 'AEM', billy: 'MESE',
   you: 'EO', have: 'AM', unpaid: 'ASMAES', bill: 'MES', bills: 'MES', still: 'SES', on: 'AS', the: 'SE', list: 'SES',
   good: 'SOS', job: 'SAM', keeping: 'SEMES', up: 'AM', with: 'OES', your: 'EO',
+  due: 'SO', soon: 'SOS', i: 'AE', "can't": 'SAS', see: 'SE', right: 'OAES', now: 'SAO',
+  add: 'AS', first: 'MOS', to: 'SO', get: 'SES', started: 'SAES',
 };
 const SMALL_NUMBERS = [
   'SEOO', 'OAS', 'SO', 'SOE', 'MO', 'MAEM', 'SES', 'SEMES', 'AES', 'SAES', 'SES', 'ESEMES', 'SOEM', 'SOSES',
@@ -26,6 +28,16 @@ function soundsOf(word) {
   if (number < 20) return SMALL_NUMBERS[number];
   if (number < 100) return TENS[Math.floor(number / 10)] + (number % 10 ? SMALL_NUMBERS[number % 10] : '');
   return UNKNOWN.repeat(2);
+}
+
+// Billy only praises when the bills are loaded and nothing is waiting.
+export function billyStatus({ hasData, hasBills, unpaidCount, dueSoonCount }) {
+  const bills = (count) => `bill${count === 1 ? '' : 's'}`;
+  if (!hasData) return "I can't see your bills right now.";
+  if (unpaidCount > 0) return `You have ${unpaidCount} unpaid ${bills(unpaidCount)} still on the list.`;
+  if (dueSoonCount > 0) return `You have ${dueSoonCount} ${bills(dueSoonCount)} due soon.`;
+  if (!hasBills) return 'Add your first bill to get started.';
+  return 'Good job on keeping up with your bills!';
 }
 
 const round = (value) => Math.round(value * 1000) / 1000;

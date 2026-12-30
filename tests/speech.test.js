@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mouthTiming, planSpeech } from '../src/lib/speech.js';
+import { billyStatus, mouthTiming, planSpeech } from '../src/lib/speech.js';
 
 const LINE = "Hi, I'm Billy! You have 10 unpaid bills still on the list.";
 const shapesFor = (plan, text, word) => {
@@ -37,10 +37,24 @@ test('the mouth timing only ever moves forward', () => {
   assert.equal(percents.at(-1), 100);
 });
 
-test('Billy knows every word of both lines he says on Home', () => {
+const situation = { hasData: true, hasBills: true, unpaidCount: 0, dueSoonCount: 0 };
+const LINES = {
+  "I can't see your bills right now.": { hasData: false, hasBills: false },
+  'You have 1 unpaid bill still on the list.': { unpaidCount: 1, dueSoonCount: 3 },
+  'You have 12 unpaid bills still on the list.': { unpaidCount: 12 },
+  'You have 1 bill due soon.': { dueSoonCount: 1 },
+  'Add your first bill to get started.': { hasBills: false },
+  'Good job on keeping up with your bills!': {},
+};
+
+test('Billy praises only when the bills are loaded and nothing is waiting', () => {
+  for (const [line, change] of Object.entries(LINES)) assert.equal(billyStatus({ ...situation, ...change }), line);
+});
+
+test('Billy knows every word of every line he says on Home', () => {
   const source = readFileSync(new URL('../src/lib/speech.js', import.meta.url), 'utf8');
-  const lines = `${LINE} You have 1 unpaid bill still on the list. Good job on keeping up with your bills!`;
-  for (const word of lines.toLowerCase().replace(/[.,!]/g, '').split(' ').filter((item) => !/^\d+$/.test(item))) {
+  const words = Object.keys(LINES).join(' ').toLowerCase().replace(/[.,!]/g, '').split(' ').filter((word) => !/^\d+$/.test(word));
+  for (const word of [...words, 'hi', "i'm", 'billy']) {
     assert.match(source, new RegExp(`(^|[\\s"])${word}"?: '`, 'm'), `no mouth shapes for "${word}"`);
   }
 });

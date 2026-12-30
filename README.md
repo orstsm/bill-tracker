@@ -13,22 +13,23 @@ A production-oriented React PWA for tracking monthly bills, withdrawals, subscri
 - Native-style grouped lists, controls, confirmation sheets, and dark mode
 - Safe-area support, reduced-motion support, accessible buttons, and scalable text
 - Standalone PWA configuration with valid app icons
-- Lazy-loaded cash-flow chart for a smaller initial bundle
+- Opens at once from the copy saved on the device, then refreshes
 - Searchable Philippine biller and popular subscription catalogs, plus manual entries with initials logos
 - Specific due-soon notices that name affected billers and subscriptions
 - Keyboard-aware sheets that stay usable when the iPhone keyboard is open
-- Clean dependency security audit
 
 ## Financial behavior preserved
 
-- Available cash remains `monthly income + savings − bills − withdrawals`
+- Available cash is `monthly income + savings − bills − withdrawals`. Finished months that are not closed yet are deducted too, because savings do not include them
+- Unpaid bills from past months stay on Home and Bills until they are paid
 - Bills paid by credit card stay out of cash-outflow totals. A channel counts as a credit card when it contains `CC` that is not followed by another letter (`BPI CC`, not `Savings Account`)
-- Paid, final, recurring, and upcoming-bill behavior is unchanged
+- Typing `Credit Card` as a channel saves it as `CC`
+- Paid and final can be undone. After a month is closed its amounts and withdrawals can no longer change, because savings already include them
 - Projected cash deducts the editable weekly cash budget for every remaining Monday in the active billing month (₱5,000 by default)
-- Offline withdrawal and bill-update queues remain enabled
+- Withdrawals and bill updates are queued when the connection is missing or too weak. A change the database refuses leaves the queue and is shown to the user
 - Bills are created for the current month if they are missing, and for the next month from the 15th
 - If several months are still open, rollover closes the oldest one first
-- Month-end rollover previews the selected month's totals and closes it in one database transaction
+- Month-end rollover previews the selected month's totals, lists bills that are not paid yet, and closes it in one database transaction
 
 ## Setup
 
@@ -44,11 +45,22 @@ For an existing database, apply `migrate_reliability.sql` before deploying this 
 
 Then, for both new and existing databases, run `migrate_reminders.sql` before deploying. It adds the reminders table and updates the credit card rule used by month-end rollover. Bills keep working without it, but the Reminders tab stays off.
 
+## Telegram alerts
+
+`api/cron.js` runs once a day and sends up to two separate messages. A problem with the second never stops the first.
+
+1. Bills that are overdue or due within 7 days, and subscriptions renewing within 5 days
+2. Reminders
+
+Bills with no amount yet are left out of Telegram on purpose. The app still lists them as due.
+
+The app and the alerts read due dates with the same code, `src/lib/dueDates.js`. A bill without a readable due day gets no alert; Manage Billers marks those.
+
 ## Reminders and notes
 
 Reminders live under **Bills → Reminders**. A reminder with a date can repeat and can notify you up to two weeks ahead. One without a date is a note, such as an RFID balance.
 
-The daily job in `api/cron.js` sends due reminders to Telegram as a separate message, after the bill alert. A problem with reminders never stops the bill alert. Adding or changing reminders needs a connection; the saved list stays readable offline.
+Adding or changing reminders needs a connection; the saved list stays readable offline.
 
 ## Deployment & Security Configuration
 

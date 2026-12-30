@@ -10,10 +10,6 @@ export function getCurrentMonthStr() {
   return getBillingMonth();
 }
 
-export function getNextMonthStr() {
-  return getBillingMonth(1);
-}
-
 export function sortMonthsDescending(monthsArray) {
   const monthOrder = { 'January': 0, 'February': 1, 'March': 2, 'April': 3, 'May': 4, 'June': 5, 'July': 6, 'August': 7, 'September': 8, 'October': 9, 'November': 10, 'December': 11 };
   return monthsArray.sort((a, b) => {
@@ -25,32 +21,6 @@ export function sortMonthsDescending(monthsArray) {
     if (yA !== yB) return yB - yA;
     return monthOrder[mB] - monthOrder[mA];
   });
-}
-
-// Logic: due dates like "12 - Current", "5 - Next"
-export function parseDueDateLogic(str, billMonthStr) {
-  if (!str || String(str).toLowerCase().includes("any")) return null;
-  
-  let match = String(str).match(/\d+/);
-  if (!match) return null;
-  
-  let day = parseInt(match[0]);
-  
-  const baseDate = parseBillingMonth(billMonthStr) || new Date();
-  
-  let month = baseDate.getMonth();
-  let year = baseDate.getFullYear();
-
-  const lowerStr = String(str).toLowerCase();
-  if (lowerStr.includes("next") || lowerStr.includes("following")) {
-    month++;
-    if (month > 11) { month = 0; year++; }
-  }
-
-  const maxDaysInMonth = new Date(year, month + 1, 0).getDate();
-  if (day > maxDaysInMonth) day = maxDaysInMonth;
-
-  return new Date(year, month, day);
 }
 
 export function withTimeout(promise, ms = 5000) {

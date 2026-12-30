@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { sessionStorageKey, supabase } from '../lib/supabase';
 import { AuthContext } from './auth';
 
 const OFFLINE_USER_KEY = 'bill_tracker_last_user';
@@ -11,6 +11,12 @@ const readCachedUser = () => {
     return null;
   }
 };
+
+// When a refresh fails on a weak signal there is no session for now, but the saved
+// one is still on the device. Only a real sign-out removes it.
+const signedInUser = (session) => (
+  session?.user ?? (!navigator.onLine || localStorage.getItem(sessionStorageKey) ? readCachedUser() : null)
+);
 
 const cacheUser = (user) => {
   if (user?.id) {
@@ -53,8 +59,8 @@ export const AuthProvider = ({ children }) => {
     supabase.auth.getSession()
       .then(({ data: { session } }) => {
         window.clearTimeout(recoveryTimer);
-        const nextUser = session?.user ?? (!navigator.onLine ? readCachedUser() : null);
-        applyUser(nextUser, navigator.onLine && !nextUser);
+        const nextUser = signedInUser(session);
+        applyUser(nextUser, !nextUser);
       })
       .catch(() => {
         window.clearTimeout(recoveryTimer);
@@ -72,8 +78,8 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      const nextUser = session?.user ?? (!navigator.onLine ? readCachedUser() : null);
-      applyUser(nextUser, navigator.onLine && event === 'INITIAL_SESSION' && !nextUser);
+      const nextUser = signedInUser(session);
+      applyUser(nextUser, event === 'INITIAL_SESSION' && !nextUser);
     });
 
     return () => {

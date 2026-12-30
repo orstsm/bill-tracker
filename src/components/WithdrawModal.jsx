@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/auth';
 import { getCurrentMonthStr } from '../lib/utils';
 import { parseMoneyInput } from '../lib/money';
-import { writeCashWithdrawal } from '../lib/withdrawals';
+import { isConnected } from '../lib/connection';
+import { createWithdrawalQueue, writeCashWithdrawal } from '../lib/withdrawals';
 
 export default function WithdrawModal({ onClose, onWithdraw }) {
   const { user } = useAuth();
@@ -37,7 +38,7 @@ export default function WithdrawModal({ onClose, onWithdraw }) {
         user_id: user.id,
       };
       let saved = false;
-      if (navigator.onLine) {
+      if (await isConnected()) {
         const { error, status } = await writeCashWithdrawal(supabase, payload);
         if (error && status >= 400 && status < 500 && status !== 408 && status !== 429) {
           setErrorMessage(error.code === 'PGRST202'
@@ -48,10 +49,7 @@ export default function WithdrawModal({ onClose, onWithdraw }) {
         saved = !error;
       }
       if (!saved) {
-        const queueKey = 'offline_withdrawals_' + user.id;
-        const queue = JSON.parse(localStorage.getItem(queueKey) || '[]');
-        if (!queue.some(entry => entry.id === payload.id)) queue.push(payload);
-        localStorage.setItem(queueKey, JSON.stringify(queue));
+        createWithdrawalQueue({ client: supabase, userId: user.id }).add(payload);
       }
       onWithdraw?.();
       onClose();

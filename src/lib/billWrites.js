@@ -1,4 +1,5 @@
-import { writeUnpaidBill } from './dashboardQueries.js';
+import { undoBill, writeUnpaidBill } from './dashboardQueries.js';
+import { addRefused, isRefused } from './refusedChanges.js';
 
 const LEGACY_KEY = 'offline_bill_updates';
 
@@ -30,7 +31,7 @@ export function createBillWriter({ client, userId, storage = localStorage, isOnl
 
     // Resolves to 'saved', 'changed' (another device got there first), 'rejected' or 'queued'.
     save: (billId, payload) => inOrder(async () => {
-      if (isOnline()) {
+      if (await isOnline()) {
         const older = read().filter(update => update.billId === billId);
         try {
           const { data, error, status } = await writeWithPending(billId, payload, older);
@@ -47,6 +48,15 @@ export function createBillWriter({ client, userId, storage = localStorage, isOnl
       return 'queued';
     }),
 
+    // Takes back 'paid' or 'final'. Resolves to 'saved', 'changed', 'rejected' or 'offline'.
+    undo: (billId, field) => inOrder(async () => {
+      const isWaiting = read().some(update => update.billId === billId);
+      if (isWaiting || !(await isOnline())) return 'offline';
+      const { data, error } = await undoBill(client, userId, billId, field);
+      if (error) return 'rejected';
+      return data ? 'saved' : 'changed';
+    }),
+
     flush: async (isActive = () => true) => {
       const waiting = await inOrder(() => {
         const queue = JSON.parse(storage.getItem(key) || storage.getItem(LEGACY_KEY) || '[]')
@@ -58,14 +68,17 @@ export function createBillWriter({ client, userId, storage = localStorage, isOnl
         return queue;
       });
 
+      if (!waiting.length || !(await isOnline())) return;
       for (const { mutationId } of waiting) {
         if (!isActive()) return;
         const synced = await inOrder(async () => {
           // A newer live save may have replaced this edit while it was waiting.
           const update = read().find(item => item.mutationId === mutationId);
           if (!update) return true;
-          const { error } = await writeUnpaidBill(client, userId, update.billId, update.payload);
-          if (error) {
+          const { error, status } = await writeUnpaidBill(client, userId, update.billId, update.payload);
+          if (error && isRefused(error, status)) {
+            addRefused(storage, userId, update);
+          } else if (error) {
             console.warn('Bill update is still pending sync', error.code);
             return false;
           }
