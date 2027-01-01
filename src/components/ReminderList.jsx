@@ -1,17 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Bell, Check, ChevronRight, StickyNote } from 'lucide-react';
+import { useState } from 'react';
+import { Bell, Check, ChevronRight } from 'lucide-react';
 import { formatMoney } from '../lib/money';
-import { daysUntil, dueLabel, groupReminders, parseDueOn, REPEATS } from '../lib/reminders';
-
-const shortDate = (date) => date.toLocaleDateString('en-US', {
-  month: 'short',
-  day: 'numeric',
-  ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
-});
+import { daysUntil, dueLabel, parseDueOn, REPEATS, shortDate } from '../lib/reminders';
 
 function detailText(reminder) {
   if (reminder.completed_at) return `Done ${shortDate(new Date(reminder.completed_at))}`;
-  if (!reminder.due_on) return reminder.notes || `Updated ${shortDate(new Date(reminder.updated_at))}`;
   const repeat = reminder.repeats !== 'none' && REPEATS.find(({ id }) => id === reminder.repeats)?.label;
   return [dueLabel(daysUntil(reminder.due_on)), shortDate(parseDueOn(reminder.due_on)), repeat].filter(Boolean).join(' · ');
 }
@@ -20,20 +13,16 @@ function ReminderRow({ reminder, due, busy, onToggle, onEdit }) {
   const done = Boolean(reminder.completed_at);
   return (
     <li className={`reminder-row${done ? ' is-done' : ''}`}>
-      {reminder.due_on || done ? (
-        <button
-          className="reminder-check"
-          type="button"
-          disabled={busy}
-          aria-label={`Mark ${reminder.title} ${done ? 'not done' : 'done'}`}
-          aria-pressed={done}
-          onClick={() => onToggle(reminder)}
-        >
-          <span><Check aria-hidden="true" /></span>
-        </button>
-      ) : (
-        <span className="reminder-icon"><StickyNote aria-hidden="true" /></span>
-      )}
+      <button
+        className="reminder-check"
+        type="button"
+        disabled={busy}
+        aria-label={`Mark ${reminder.title} ${done ? 'not done' : 'done'}`}
+        aria-pressed={done}
+        onClick={() => onToggle(reminder)}
+      >
+        <span><Check aria-hidden="true" /></span>
+      </button>
       <button className="reminder-main" type="button" onClick={() => onEdit(reminder)}>
         <span className="reminder-copy">
           <strong>{reminder.title}</strong>
@@ -46,8 +35,7 @@ function ReminderRow({ reminder, due, busy, onToggle, onEdit }) {
   );
 }
 
-export default function ReminderList({ reminders, needsSetup, onComplete, onRestore, onEdit, onAdd }) {
-  const groups = useMemo(() => groupReminders(reminders), [reminders]);
+export default function ReminderList({ groups, needsSetup, onComplete, onRestore, onEdit, onAdd }) {
   const [busyId, setBusyId] = useState(null);
   const [status, setStatus] = useState('');
   const [failed, setFailed] = useState(false);
@@ -79,12 +67,12 @@ export default function ReminderList({ reminders, needsSetup, onComplete, onRest
     );
   }
 
-  if (!reminders.length) {
+  if (!groups.due.length && !groups.upcoming.length && !groups.done.length) {
     return (
       <div className="surface empty-state">
         <Bell size={30} aria-hidden="true" />
         <strong>Nothing to remember yet</strong>
-        <span>Add a tax deadline, a renewal, or a note like your RFID balance.</span>
+        <span>Add a tax deadline or a renewal, and Telegram reminds you.</span>
         <button className="action-button" type="button" onClick={onAdd}>Add reminder</button>
       </div>
     );
@@ -96,7 +84,6 @@ export default function ReminderList({ reminders, needsSetup, onComplete, onRest
       {[
         ['Due now', groups.due],
         ['Coming up', groups.upcoming],
-        ['Notes', groups.notes],
         ['Done', groups.done],
       ].map(([heading, items]) => items.length > 0 && (
         <section key={heading}>

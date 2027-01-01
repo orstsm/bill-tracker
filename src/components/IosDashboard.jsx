@@ -14,6 +14,7 @@ import {
   MinusCircle,
   Plus,
   Settings,
+  StickyNote,
   Wallet,
 } from 'lucide-react';
 import BillList from './BillList';
@@ -26,20 +27,22 @@ import BillyGreeting from './BillyGreeting';
 import CashLog from './CashLog';
 import HeaderMascot from './HeaderMascot';
 import useBillyMotion from '../hooks/useBillyMotion';
+import NoteList from './NoteList';
+import NoteSheet from './NoteSheet';
 import ReminderList from './ReminderList';
 import ReminderSheet from './ReminderSheet';
 import SettingsMoneyEditor from './SettingsMoneyEditor';
 import { SETTINGS_FIELDS } from '../data/settingsFields';
 import { parseDueDate } from '../lib/dueDates';
 import { billTotals, formatMoney as money, toCentavos } from '../lib/money';
-import { isReminderDue } from '../lib/reminders';
+import { groupReminders } from '../lib/reminders';
 import { billyStatus } from '../lib/speech';
 import { calculateProjectedCash, getCurrentMonthStr, sortMonthsDescending } from '../lib/utils';
-import useVisualViewport from '../hooks/useVisualViewport';
 
 const NAV_ITEMS = [
   { id: 'active', label: 'Home', icon: Home },
   { id: 'due', label: 'Bills', icon: AlertCircle },
+  { id: 'notes', label: 'Notes', icon: StickyNote },
   { id: 'cashLog', label: 'Activity', icon: History },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -278,13 +281,12 @@ function UnpaidBeforeClosing({ month, bills }) {
 }
 
 export default function IosDashboard(props) {
-  useVisualViewport();
   const [billsOverviewExpanded, setBillsOverviewExpanded] = useState(false);
   const billsOverviewRef = useRef(null);
   const pendingBillFocusRef = useRef(null);
   const pendingSettingsEditRef = useRef(null);
   const [billyMoves, toggleBillyMoves] = useBillyMotion();
-  const [billsView, setBillsView] = useState('bills');
+  const [notesView, setNotesView] = useState('notes');
 
   const {
     activeTab,
@@ -326,6 +328,8 @@ export default function IosDashboard(props) {
     reminders,
     editingReminder,
     setEditingReminder,
+    editingNote,
+    setEditingNote,
     showCloseMonthModal,
     setShowCloseMonthModal,
     pendingAutoRollover,
@@ -365,10 +369,9 @@ export default function IosDashboard(props) {
     [netPosition, remainingMondays, settings.weeklyBudget]
   );
 
-  const dueReminders = useMemo(
-    () => reminders.reminders.filter((reminder) => isReminderDue(reminder)),
-    [reminders.reminders]
-  );
+  const reminderGroups = useMemo(() => groupReminders(reminders.reminders), [reminders.reminders]);
+  const dueReminders = reminderGroups.due;
+  const badges = { due: actionItemsDue, notes: dueReminders.length };
   const attentionCount = actionItemsDue + dueReminders.length;
 
   const attentionMessage = getAttentionMessage(dueBills, dueSubscriptions, dueReminders);
@@ -438,7 +441,6 @@ export default function IosDashboard(props) {
 
   const viewBills = () => {
     setDetailSheet(null);
-    setBillsView('bills');
     pendingBillFocusRef.current = firstDueBillId;
     navigateToTab('due');
     if (activeTab === 'due' && firstDueBillId) {
@@ -452,8 +454,8 @@ export default function IosDashboard(props) {
       viewBills();
       return;
     }
-    setBillsView('reminders');
-    navigateToTab('due');
+    setNotesView('reminders');
+    navigateToTab('notes');
   };
 
   const editWeeklyBudget = () => {
@@ -578,99 +580,117 @@ export default function IosDashboard(props) {
                 title="Bills"
                 mascot="walk"
                 mascotActive={activeTab === 'due'}
-                action={() => billsView === 'reminders' ? setEditingReminder({}) : setIsAddMenuOpen(true)}
-                actionLabel={billsView === 'reminders' ? 'Add reminder' : 'Quick actions'}
+                action={() => setIsAddMenuOpen(true)}
+                actionLabel="Quick actions"
+              />
+              <div className="action-row" data-no-swipe>
+                <button className="action-button secondary" type="button" onClick={() => setIsRemoveBillerOpen(true)}><FileText size={17} /> Manage Billers</button>
+                <button className="action-button" type="button" onClick={() => setIsWithdrawOpen(true)}><MinusCircle size={17} /> Withdraw Cash</button>
+              </div>
+
+              <div className="bills-overview" ref={billsOverviewRef}>
+                <button
+                  className="bills-highlight-card"
+                  type="button"
+                  aria-expanded={billsOverviewExpanded}
+                  aria-controls="current-unpaid-bills"
+                  onClick={() => setBillsOverviewExpanded((expanded) => !expanded)}
+                  data-no-swipe
+                >
+                  <span className="bills-highlight-pill">
+                    <span className="bills-highlight-count">{unpaidBills.length} unpaid</span>
+                    <span className="bills-highlight-dot">·</span>
+                    <span className="bills-highlight-amount">{money(unpaidAmount)} remaining</span>
+                    <ChevronDown className={`bills-highlight-chevron${billsOverviewExpanded ? ' is-expanded' : ''}`} size={18} aria-hidden="true" />
+                  </span>
+                </button>
+
+                {billsOverviewExpanded && (
+                  <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label="Unpaid bills">
+                    <div className="bills-expanded-heading">
+                      <strong>{unpaidBills.some((bill) => bill.month !== dashboardData.appActiveMonth) ? 'All unpaid bills' : dashboardData.appActiveMonth}</strong>
+                      <span>{unpaidBills.length} unpaid</span>
+                    </div>
+                    <BillList bills={unpaidBills} {...billListProps} showDates />
+                  </section>
+                )}
+              </div>
+
+              {dueBills.length > 0 && (
+                <section className="section-gap">
+                  <div className="section-heading">
+                    <h2>Bills due soon</h2>
+                    <span className="accordion-meta">Overdue or within 7 days</span>
+                  </div>
+                  <div className="surface">
+                    <BillList bills={dueBills} {...billListProps} showDates />
+                  </div>
+                </section>
+              )}
+
+              {dueSubscriptions.length > 0 && (
+                <section className="section-gap">
+                  <div className="section-heading">
+                    <h2>Subscriptions renewing soon</h2>
+                    <span className="accordion-meta">Within 5 days</span>
+                  </div>
+                  <div className="surface">
+                    <SubscriptionList
+                      subscriptions={dueSubscriptions}
+                      onIgnoreRenew={handleIgnoreRenew}
+                      onCancelSub={handleCancelSub}
+                    />
+                  </div>
+                </section>
+              )}
+
+              {dueBills.length === 0 && dueSubscriptions.length === 0 && (
+                <section className="section-gap">
+                  <EmptyState
+                    title="All caught up"
+                    detail="No bills due in the next 7 days and no subscriptions renewing in the next 5 days."
+                  />
+                </section>
+              )}
+            </div>
+          </section>
+
+          <section className="app-page" aria-hidden={activeTab !== 'notes'} inert={activeTab !== 'notes'}>
+            <div className="page-inner">
+              <PageHeader
+                title="Notes"
+                mascot="write"
+                mascotActive={activeTab === 'notes'}
+                action={() => notesView === 'notes' ? setEditingNote({}) : setEditingReminder({})}
+                actionLabel={notesView === 'notes' ? 'Write a note' : 'Add reminder'}
               />
               <SegmentedControl
                 items={[
-                  { id: 'bills', label: 'Bills' },
+                  { id: 'notes', label: 'Notes' },
                   { id: 'reminders', label: dueReminders.length ? `Reminders (${dueReminders.length})` : 'Reminders' },
                 ]}
-                label="Bills and reminders"
-                value={billsView}
-                onChange={setBillsView}
+                label="Notes and reminders"
+                value={notesView}
+                onChange={setNotesView}
               />
-              {billsView === 'reminders' ? (
+              {notesView === 'notes' ? (
+                <NoteList
+                  notes={reminderGroups.notes}
+                  waitingIds={reminders.waitingIds}
+                  tooLong={reminders.notesTooLong}
+                  needsSetup={reminders.needsSetup}
+                  onEdit={setEditingNote}
+                  onAdd={() => setEditingNote({})}
+                />
+              ) : (
                 <ReminderList
-                  reminders={reminders.reminders}
+                  groups={reminderGroups}
                   needsSetup={reminders.needsSetup}
                   onComplete={reminders.complete}
                   onRestore={reminders.restore}
                   onEdit={setEditingReminder}
                   onAdd={() => setEditingReminder({})}
                 />
-              ) : (
-                <>
-                  <div className="action-row" data-no-swipe>
-                    <button className="action-button secondary" type="button" onClick={() => setIsRemoveBillerOpen(true)}><FileText size={17} /> Manage Billers</button>
-                    <button className="action-button" type="button" onClick={() => setIsWithdrawOpen(true)}><MinusCircle size={17} /> Withdraw Cash</button>
-                  </div>
-
-                  <div className="bills-overview" ref={billsOverviewRef}>
-                    <button
-                      className="bills-highlight-card"
-                      type="button"
-                      aria-expanded={billsOverviewExpanded}
-                      aria-controls="current-unpaid-bills"
-                      onClick={() => setBillsOverviewExpanded((expanded) => !expanded)}
-                      data-no-swipe
-                    >
-                      <span className="bills-highlight-pill">
-                        <span className="bills-highlight-count">{unpaidBills.length} unpaid</span>
-                        <span className="bills-highlight-dot">·</span>
-                        <span className="bills-highlight-amount">{money(unpaidAmount)} remaining</span>
-                        <ChevronDown className={`bills-highlight-chevron${billsOverviewExpanded ? ' is-expanded' : ''}`} size={18} aria-hidden="true" />
-                      </span>
-                    </button>
-
-                    {billsOverviewExpanded && (
-                      <section className="surface bills-expanded-panel" id="current-unpaid-bills" aria-label="Unpaid bills">
-                        <div className="bills-expanded-heading">
-                          <strong>{unpaidBills.some((bill) => bill.month !== dashboardData.appActiveMonth) ? 'All unpaid bills' : dashboardData.appActiveMonth}</strong>
-                          <span>{unpaidBills.length} unpaid</span>
-                        </div>
-                        <BillList bills={unpaidBills} {...billListProps} showDates />
-                      </section>
-                    )}
-                  </div>
-
-                  {dueBills.length > 0 && (
-                    <section className="section-gap">
-                      <div className="section-heading">
-                        <h2>Bills due soon</h2>
-                        <span className="accordion-meta">Overdue or within 7 days</span>
-                      </div>
-                      <div className="surface">
-                        <BillList bills={dueBills} {...billListProps} showDates />
-                      </div>
-                    </section>
-                  )}
-
-                  {dueSubscriptions.length > 0 && (
-                    <section className="section-gap">
-                      <div className="section-heading">
-                        <h2>Subscriptions renewing soon</h2>
-                        <span className="accordion-meta">Within 5 days</span>
-                      </div>
-                      <div className="surface">
-                        <SubscriptionList
-                          subscriptions={dueSubscriptions}
-                          onIgnoreRenew={handleIgnoreRenew}
-                          onCancelSub={handleCancelSub}
-                        />
-                      </div>
-                    </section>
-                  )}
-
-                  {dueBills.length === 0 && dueSubscriptions.length === 0 && (
-                    <section className="section-gap">
-                      <EmptyState
-                        title="All caught up"
-                        detail="No bills due in the next 7 days and no subscriptions renewing in the next 5 days."
-                      />
-                    </section>
-                  )}
-                </>
               )}
             </div>
           </section>
@@ -747,9 +767,7 @@ export default function IosDashboard(props) {
             <button className="tab-button" type="button" key={id} aria-current={activeTab === id ? 'page' : undefined} onClick={() => navigateToTab(id)}>
               <div style={{ position: 'relative', display: 'inline-flex' }}>
                 <Icon aria-hidden="true" />
-                {id === 'due' && attentionCount > 0 && (
-                  <span className="tab-badge">{attentionCount}</span>
-                )}
+                {badges[id] > 0 && <span className="tab-badge">{badges[id]}</span>}
               </div>
               <span>{label}</span>
             </button>
@@ -788,6 +806,7 @@ export default function IosDashboard(props) {
                 { label: 'Add Withdrawal', icon: MinusCircle, tone: 'danger', open: () => setIsWithdrawOpen(true) },
                 { label: 'Add Biller', icon: Plus, open: () => setIsAddBillerOpen(true) },
                 { label: 'Add Reminder', icon: Bell, open: () => setEditingReminder({}) },
+                { label: 'Write a Note', icon: StickyNote, open: () => setEditingNote({}) },
               ].map(({ label, icon: Icon, tone, open }) => (
                 <button
                   className="action-button secondary"
@@ -831,6 +850,15 @@ export default function IosDashboard(props) {
           reminder={editingReminder}
           onClose={() => setEditingReminder(null)}
           onSave={reminders.save}
+          onDelete={reminders.remove}
+        />
+      )}
+
+      {editingNote && (
+        <NoteSheet
+          note={editingNote}
+          onClose={() => setEditingNote(null)}
+          onSave={reminders.saveNote}
           onDelete={reminders.remove}
         />
       )}

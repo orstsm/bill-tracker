@@ -105,8 +105,7 @@ textarea:focus-visible {
 
 .app-shell {
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: var(--app-height, 100dvh); /* src/lib/viewport.js */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -633,6 +632,17 @@ textarea:focus-visible {
 .billy-snooze b:nth-child(2) { left: 96px; top: -11px; font-size: 12px; animation-delay: .42s; }
 .billy-snooze b:nth-child(3) { left: 105px; top: -21px; font-size: 14px; animation-delay: .84s; }
 
+.billy .billy-page {
+  inset: 9px auto auto 84px;
+  width: 27px;
+  height: 34px;
+  border: 1.5px solid var(--text-tertiary);
+  border-radius: 5px;
+  background: var(--grouped-bg);
+}
+.billy-page i { left: 5px; top: 7px; width: 14px; height: 2px; border-radius: 1px; background: var(--accent); transform-origin: 0 50%; }
+.billy-page i:nth-child(2) { top: 14px; }
+.billy-page i:nth-child(3) { top: 21px; width: 9px; }
 /* The walking scenes, one step at a time: HeaderMascot.jsx sets data-step, and
    --steps to fit the phone. The plain values are where each step ends. */
 .header-mascot {
@@ -640,6 +650,11 @@ textarea:focus-visible {
   --walk: calc(var(--steps, 6) * var(--step));
 }
 [data-step="ready"] .billy-bob { animation: billy-ready .45s ease-in-out; }
+
+[data-step="write"] .billy-nose { animation: billy-nod 2.6s ease-in-out; }
+[data-step="write"] .billy-page i { animation: billy-write .7s ease-in-out backwards; }
+[data-step="write"] .billy-page i:nth-child(2) { animation-delay: .8s; }
+[data-step="write"] .billy-page i:nth-child(3) { animation-delay: 1.6s; }
 
 :is([data-step="out"], [data-step="catch"], [data-step="turn"]) .billy-go { transform: translateX(100%); }
 [data-step="out"] .billy-go { animation: billy-out var(--walk) linear; }
@@ -691,6 +706,12 @@ textarea:focus-visible {
 @keyframes billy-mouths { to { transform: translateX(-100%); } }
 @keyframes billy-bubble { from { opacity: 0; transform: scale(.5); } }
 
+@keyframes billy-nod {
+  0%, 100% { transform: none; }
+  12%, 42%, 72% { transform: rotate(7deg); }
+  27%, 57%, 87% { transform: rotate(1deg); }
+}
+@keyframes billy-write { from { transform: scaleX(0); } }
 @keyframes billy-ready {
   35% { transform: scale(1.02, .95); }
   70% { transform: scale(.99, 1.03); }
@@ -840,8 +861,7 @@ textarea:focus-visible {
 .reminder-list { margin: 0; padding: 0; list-style: none; }
 .reminder-row { display: flex; align-items: stretch; padding-left: 6px; }
 .reminder-row + .reminder-row .reminder-main { box-shadow: inset 0 1px 0 var(--separator); }
-.reminder-check,
-.reminder-icon {
+.reminder-check {
   flex: 0 0 44px;
   display: grid;
   place-items: center;
@@ -864,7 +884,6 @@ textarea:focus-visible {
 .reminder-check:disabled > span,
 .is-done .reminder-check > span { border-color: var(--accent); background: var(--accent); color: var(--grouped-bg); }
 .reminder-check svg { width: 15px; height: 15px; stroke-width: 3; }
-.reminder-icon svg { width: 21px; height: 21px; }
 .reminder-main {
   flex: 1;
   min-width: 0;
@@ -891,6 +910,42 @@ textarea:focus-visible {
 .reminder-status.is-error { color: var(--danger); }
 .reminder-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .reminder-hint { margin-top: -8px; font-size: 13px; }
+
+.note-list { margin: 0; padding: 0; list-style: none; }
+.note-list li + li .note-row { box-shadow: inset 0 1px 0 var(--separator); }
+.note-row {
+  width: 100%;
+  padding: 13px 16px;
+  display: grid;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  text-align: start;
+}
+.note-row:active { background: var(--input-bg); }
+.note-row-title { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.note-row-title strong { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.note-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.note-row small { color: var(--text-tertiary); font-size: 12px; }
+.native-input.note-search { background: var(--grouped-bg); -webkit-appearance: none; appearance: none; }
+.note-sheet { height: 100%; }
+.note-sheet .sheet-body { flex: 1; gap: 10px; }
+.note-sheet .note-title { flex: none; font-size: 18px; font-weight: 650; }
+.note-sheet .note-text { flex: 1 0 96px; resize: none; font-size: 17px; line-height: 1.45; overscroll-behavior: contain; }
+.note-footer { flex: none; display: flex; gap: 10px; }
+.note-footer .settings-editor-input { flex: 1; min-width: 0; }
+.note-footer .action-button { flex: none; min-width: 96px; }
+
 textarea.native-input { display: block; resize: vertical; line-height: 1.4; }
 select.native-input {
   padding-right: 32px;
@@ -1009,7 +1064,7 @@ select.native-input:disabled { opacity: .5; }
   margin: 0 auto;
   padding: 5px 8px 4px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   border: 1px solid var(--border-color);
   border-radius: 24px;
@@ -1022,7 +1077,7 @@ select.native-input:disabled { opacity: .5; }
   top: 5px;
   bottom: 4px;
   left: 8px;
-  width: calc((100% - 16px) / 4);
+  width: calc((100% - 16px) / 5);
   z-index: 0;
   border-radius: 17px;
   background: var(--accent-soft);

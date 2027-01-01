@@ -60,6 +60,11 @@ function CoinFetch() {
   );
 }
 
+// Notes: stands by a page and nods along while three lines are written on it.
+function NoteTaking() {
+  return <Walker><span className="billy-page"><i /><i /><i /></span></Walker>;
+}
+
 function Cog({ side }) {
   return (
     <svg className={`billy-cog is-${side}`} viewBox="0 0 24 24" fill="currentColor">
@@ -87,7 +92,7 @@ function SleepyRide() {
   );
 }
 
-const SCENES = { walk: DeliveryWalk, coin: CoinFetch, ride: SleepyRide };
+const SCENES = { walk: DeliveryWalk, write: NoteTaking, coin: CoinFetch, ride: SleepyRide };
 const STEP_PX = 17.13;
 const COIN_SCENE_SCALE = 0.86;
 
@@ -106,6 +111,7 @@ const NEXT_STEP = {
     'billy-ready': 'out', 'billy-out': 'turn', 'billy-face-left': 'home', 'billy-home': 'face',
     'billy-face-right': 'sigh', 'billy-sigh': 'done',
   },
+  write: { 'billy-ready': 'write', 'billy-nod': 'done' },
   coin: {
     'billy-ready': 'out', 'billy-out': 'catch', 'billy-catch': 'turn', 'billy-face-left': 'home', 'billy-home': 'face',
     'billy-face-right': 'drop', 'billy-drop': 'done',

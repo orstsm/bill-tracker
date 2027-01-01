@@ -46,7 +46,7 @@ const AmountInput = ({ bill, readOnly, amountColor, onAmountUpdate, isMobile }) 
     background: 'var(--input-bg)', border: 'none',
     padding: '7px 10px', borderRadius: '9px', color: amountColor,
     fontWeight: '600', width: '100px', outline: 'none', textAlign: 'right',
-    cursor: readOnly ? 'default' : 'text', opacity: readOnly && bill.status !== 'Paid' ? 0.7 : 1, fontSize: '14px'
+    cursor: readOnly ? 'default' : 'text', opacity: readOnly && bill.status !== 'Paid' ? 0.7 : 1, fontSize: '16px' // iPhones zoom in on anything smaller
   };
 
   return (

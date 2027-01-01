@@ -38,6 +38,10 @@ export default function ReminderSheet({ reminder, onClose, onSave, onDelete }) {
       setErrorMessage('Enter what you want to remember.');
       return;
     }
+    if (!dueOn) {
+      setErrorMessage('Choose a date. For something without a date, write a note.');
+      return;
+    }
     const parsedAmount = amount.trim() ? parseMoneyInput(amount) : null;
     if (amount.trim() && parsedAmount === null) {
       setErrorMessage('Enter a peso amount with up to two decimal places.');
@@ -53,9 +57,9 @@ export default function ReminderSheet({ reminder, onClose, onSave, onDelete }) {
         title: title.trim(),
         notes: notes.trim(),
         amount: parsedAmount,
-        due_on: dueOn || null,
-        repeats: dueOn ? repeats : 'none',
-        anchor_day: dueOn ? anchorDay ?? parseDueOn(dueOn).getDate() : null,
+        due_on: dueOn,
+        repeats,
+        anchor_day: anchorDay ?? parseDueOn(dueOn).getDate(),
         notify_days_before: noticeDays,
       });
     });
@@ -76,8 +80,8 @@ export default function ReminderSheet({ reminder, onClose, onSave, onDelete }) {
               onChange={(event) => setTitle(event.target.value)} placeholder="e.g. File quarterly tax" />
           </div>
           <div>
-            <label className="native-label" htmlFor="reminder-date">Date (leave empty for a note)</label>
-            <input id="reminder-date" className="native-input" type="date" value={dueOn}
+            <label className="native-label" htmlFor="reminder-date">Date</label>
+            <input id="reminder-date" className="native-input" type="date" required value={dueOn}
               onChange={(event) => setDueOn(event.target.value)} />
           </div>
           {dueOn && (
