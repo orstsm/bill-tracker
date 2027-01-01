@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS public.reminders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   title TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 80),
-  notes TEXT NOT NULL DEFAULT '' CHECK (char_length(notes) <= 500),
+  notes TEXT NOT NULL DEFAULT '' CHECK (char_length(notes) <= 10000),
   amount NUMERIC CHECK (amount >= 0),
   due_on DATE,
   repeats TEXT NOT NULL DEFAULT 'none'
@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS public.reminders (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (repeats = 'none' OR due_on IS NOT NULL)
 );
+
+-- Notes could hold only 500 characters before.
+ALTER TABLE public.reminders
+  DROP CONSTRAINT IF EXISTS reminders_notes_check,
+  ADD CONSTRAINT reminders_notes_check CHECK (char_length(notes) <= 10000);
 
 CREATE INDEX IF NOT EXISTS idx_reminders_user_due ON public.reminders (user_id, due_on);
 

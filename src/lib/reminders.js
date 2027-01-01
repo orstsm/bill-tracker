@@ -22,6 +22,12 @@ export function parseDueOn(dueOn) {
   return year && month && day ? new Date(year, month - 1, day) : null;
 }
 
+export const shortDate = (date) => date.toLocaleDateString('en-US', {
+  month: 'short',
+  day: 'numeric',
+  ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+});
+
 const toDueOn = (date) => [
   date.getFullYear(),
   String(date.getMonth() + 1).padStart(2, '0'),

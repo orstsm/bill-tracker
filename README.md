@@ -1,6 +1,6 @@
 # Bill Tracker
 
-One light app for bills, cash withdrawals, subscriptions, and reminders. It installs on an iPhone from Safari, keeps working on a weak signal, and sends a Telegram message when something is due.
+One light app for bills, cash withdrawals, subscriptions, reminders, and notes. It installs on an iPhone from Safari, keeps working on a weak signal, and sends a Telegram message when something is due.
 
 **Contents**
 
@@ -13,21 +13,23 @@ One light app for bills, cash withdrawals, subscriptions, and reminders. It inst
 | Screen | What you do there |
 | --- | --- |
 | **Home** | See available cash, month outflows, projected cash, and unpaid bills. Tap a card for the details. Below the cards: this month's bills, upcoming bills, and subscriptions. |
-| **Bills** | See what is overdue or due within 7 days, manage billers, and open **Reminders**. |
+| **Bills** | See what is overdue or due within 7 days, and manage billers. |
+| **Notes** | Write notes. Switch to **Reminders** for anything with a date. |
 | **Activity** | See cash withdrawals and the bills of earlier months. |
 | **Settings** | Set the savings balance, monthly income, and weekly cash budget. Close the month. |
 
 | To do this | Go to |
 | --- | --- |
-| Add a biller, a withdrawal, or a reminder | **+** on Home |
+| Add a biller, a withdrawal, a reminder, or a note | **+** on Home |
 | Add a subscription | Home → **Subscriptions** → **+ Add** |
 | Enter a bill amount or mark it paid | Tap the bill |
 | Undo Paid or change a final amount | Tap the bill → **Mark as unpaid** or **Change final amount** |
 | Delete a withdrawal | Activity → open the month → **Delete**, then tap again |
 | Remove a biller | Bills → **Manage Billers** → **Remove** |
-| Keep a note, such as an RFID balance | Add a reminder and leave the date empty |
+| Write a note, such as an RFID balance | Notes → **+**. Tap **Done** to close it; it saves by itself. |
+| Get a Telegram reminder on a date | Notes → **Reminders** → **+** |
 
-**Without a connection** you can still see everything, enter bill amounts, mark bills paid, and log withdrawals. They sync when the connection is back. Everything else needs a connection.
+**Without a connection** you can still see everything, enter bill amounts, mark bills paid, log withdrawals, and write notes. They sync when the connection is back. Everything else needs a connection.
 
 ## How the money is counted
 
@@ -71,7 +73,8 @@ These bills get **no** alert:
 | "Showing data saved on this device" | The signal is too weak. Your data is safe and refreshes by itself. |
 | "Changes saved on this device. Sync pending." | Open the app with a good connection. It syncs by itself and the note disappears. |
 | "Could not save: …" | The database refused that change. Enter it again, then tap **OK**. |
-| "One step left" in Reminders | Run `migrate_reminders.sql` in Supabase. |
+| "On this phone only, not synced yet" under a note | Open the app with a good connection. It syncs by itself. |
+| "Notes over 500 characters stay on this phone only…", or "One step left" in Reminders | Run `migrate_reminders.sql` in Supabase. It is safe to run again. |
 | No Telegram alert, but a bill is due | Check that the bill has an amount and a due day. Then follow the steps below. |
 
 **If Telegram stays silent**
@@ -165,7 +168,7 @@ Fill in the first two values in `.env.local`. The app then runs on your computer
 | --- | --- |
 | `supabase_setup.sql` | New database only. Step 1: tables and access rules. |
 | `migrate_reliability.sql` | Step 2: month end, withdrawals, and adding billers. |
-| `migrate_reminders.sql` | Step 3: reminders and the credit card rule. |
+| `migrate_reminders.sql` | Step 3: reminders, notes of up to 10,000 characters, and the credit card rule. |
 | `migrate_weekly_budget.sql` | **Old, do not run.** Already part of steps 1 and 2. |
 | `production_optimization.sql` | **Old, do not run.** It deletes duplicate settings rows and adds a month-end function the app no longer uses. |
 | `migrate.js` | **Old.** Imported the first data from CSV files. Running it again creates duplicates. |
@@ -181,6 +184,8 @@ These protect the data and the alerts. Most of them have a test.
 - **Alert time:** keep the schedule in `vercel.json` between 00:00 and 15:59 UTC. Outside those hours, the date on the server is not the date in the Philippines.
 - **Credit cards:** the rule exists twice, in `src/lib/money.js` and in the database function `close_billing_month`. Change both together.
 - **Bill edits:** always save through `src/lib/billWrites.js`, so an older edit never replaces a newer one.
+- **Notes:** they are saved on the phone first (`src/lib/notes.js`), then in the database. A note is a row in `reminders` without a date, so it never reaches Telegram.
+- **Screen height on iPhone:** `src/lib/viewport.js` puts the menu back at the bottom after typing. Text boxes need letters of at least 16px, or the iPhone zooms in.
 - **Sign-in:** keep the storage key in `src/lib/supabase.js`, or everyone is signed out.
 - **Month names:** read them with `src/lib/billingMonth.js`. Safari cannot read "January 2027" as a date.
 - **Billy:** run only one animation at a time on each part of him. Safari on iPhone gets stuck otherwise.
@@ -192,7 +197,7 @@ These protect the data and the alerts. Most of them have a test.
 | `src/pages/Dashboard.jsx` | Loads and saves the data |
 | `src/components/` | The screens and sheets |
 | `src/lib/dashboardView.js` | Decides what each screen lists |
-| `src/lib/` | Rules for money, dates, syncing, and messages |
+| `src/lib/` | Rules for money, dates, notes, syncing, and messages |
 | `src/data/` | The biller and subscription catalogs |
 | `api/cron.js` | The daily Telegram job |
 | `api/telegram.js` | The "all paid" message |

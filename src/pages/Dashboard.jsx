@@ -16,7 +16,7 @@ import useReminders, { remindersCacheKey } from '../hooks/useReminders';
 import IosDashboard from '../components/IosDashboard';
 import { ensureUpcomingBills } from '../lib/recurringBills';
 
-const TAB_ORDER = ['active', 'due', 'cashLog', 'settings'];
+const TAB_ORDER = ['active', 'due', 'notes', 'cashLog', 'settings'];
 const EMPTY_VIEW = buildDashboardView({});
 const cacheKeyFor = (userId) => `offline_dashboard_data_${userId}`;
 
@@ -101,6 +101,7 @@ export default function Dashboard() {
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [isAddSubOpen, setIsAddSubOpen] = useState(false);
   const [editingReminder, setEditingReminder] = useState(null); // {} for a new one
+  const [editingNote, setEditingNote] = useState(null); // {} for a new one
 
   // Expandable states (shared/mutually exclusive)
   const [currentMonthExpanded, setCurrentMonthExpanded] = useState(false);
@@ -133,11 +134,12 @@ export default function Dashboard() {
     setIsWithdrawOpen((v) => v ? false : v);
     setIsAddSubOpen((v) => v ? false : v);
     setEditingReminder(null);
+    setEditingNote(null);
     setShowCloseMonthModal((v) => v ? false : v);
   }, []);
 
   const showAutomaticRollover = Boolean(pendingAutoRollover && pendingAutoRollover !== dismissedRollover);
-  const anyModalOpen = isAddMenuOpen || isAddBillerOpen || isRemoveBillerOpen || isWithdrawOpen || isAddSubOpen || showCloseMonthModal || showAutomaticRollover || Boolean(detailSheet || editingField || editingReminder);
+  const anyModalOpen = isAddMenuOpen || isAddBillerOpen || isRemoveBillerOpen || isWithdrawOpen || isAddSubOpen || showCloseMonthModal || showAutomaticRollover || Boolean(detailSheet || editingField || editingReminder || editingNote);
   const activeIndex = TAB_ORDER.indexOf(activeTab);
   const handleSwipeIndexChange = useCallback((index) => switchTab(TAB_ORDER[index]), [switchTab]);
 
@@ -551,6 +553,8 @@ export default function Dashboard() {
       reminders={reminders}
       editingReminder={editingReminder}
       setEditingReminder={setEditingReminder}
+      editingNote={editingNote}
+      setEditingNote={setEditingNote}
       showCloseMonthModal={showCloseMonthModal}
       setShowCloseMonthModal={setShowCloseMonthModal}
       showAutomaticRollover={showAutomaticRollover}
